@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, VOLUME, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP }
+enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, VOLUME, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, CHEVRON_RIGHT }
 
 /** Small source-owned icons keep playback controls independent of a second UI toolkit. */
 @Composable
@@ -160,6 +160,14 @@ fun ZivPlaybackGlyph(icon: ZivPlaybackIcon, modifier: Modifier = Modifier.size(2
             ZivPlaybackIcon.VOLUME -> {
                 drawPath(Path().apply { moveTo(3f * unit, 9f * unit); lineTo(7f * unit, 9f * unit); lineTo(12f * unit, 5f * unit); lineTo(12f * unit, 19f * unit); lineTo(7f * unit, 15f * unit); lineTo(3f * unit, 15f * unit); close() }, ink)
                 drawArc(ink, -60f, 120f, false, Offset(11f * unit, 5f * unit), Size(10f * unit, 14f * unit), style = Stroke(1.8f * unit, cap = StrokeCap.Round))
+            }
+            ZivPlaybackIcon.DELETE -> {
+                line(4f, 7f, 20f, 7f); line(9f, 4f, 15f, 4f)
+                drawRoundRect(ink, Offset(6f * unit, 7f * unit), Size(12f * unit, 13f * unit), style = Stroke(1.8f * unit))
+                line(10f, 11f, 10f, 16f); line(14f, 11f, 14f, 16f)
+            }
+            ZivPlaybackIcon.CHEVRON_RIGHT -> {
+                line(9f, 6f, 15f, 12f); line(15f, 12f, 9f, 18f)
             }
         }
         }

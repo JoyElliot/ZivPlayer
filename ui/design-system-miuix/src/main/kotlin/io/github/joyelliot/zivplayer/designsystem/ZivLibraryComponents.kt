@@ -2,23 +2,28 @@
 
 package io.github.joyelliot.zivplayer.designsystem
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,17 +37,32 @@ fun ZivLibrarySurface(modifier: Modifier = Modifier, content: @Composable Column
 }
 
 @Composable
-fun ZivLibraryText(text: String, modifier: Modifier = Modifier, secondary: Boolean = false,
-    title: Boolean = false, maxLines: Int = 2) {
-    Text(text, modifier, color = if (secondary) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onBackground,
+fun ZivLibraryText(
+    text: String,
+    modifier: Modifier = Modifier,
+    secondary: Boolean = false,
+    title: Boolean = false,
+    maxLines: Int = 2,
+) {
+    Text(
+        text,
+        modifier,
+        color = if (secondary) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onBackground,
         fontSize = if (title) 26.sp else if (secondary) 13.sp else 16.sp,
         fontWeight = if (title) FontWeight.Bold else FontWeight.Normal,
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
-fun ZivLibraryIconButton(icon: ZivPlaybackIcon, description: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun ZivLibraryIconButton(
+    icon: ZivPlaybackIcon,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     ZivPlaybackIconButton(icon, description, onClick, modifier, enabled, color = MiuixTheme.colorScheme.onBackground)
 }
 
@@ -51,28 +71,67 @@ fun ZivLibraryChip(label: String, selected: Boolean = false, onClick: () -> Unit
     val colors = MiuixTheme.colorScheme
     val emphasis by animateFloatAsState(if (selected) 1f else 0f,
         spring(dampingRatio = 1f, stiffness = 600f), label = "chip selection")
-    Box(Modifier.clip(RoundedCornerShape(16.dp))
-        .background(lerp(colors.onBackground.copy(alpha = 0.04f), colors.primary.copy(alpha = 0.12f), emphasis))
-        .selectable(selected, role = Role.Tab, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
-            fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(lerp(colors.onBackground.copy(alpha = 0.05f), colors.primary.copy(alpha = 0.14f), emphasis))
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /** The row and its trailing action have separate touch targets and accessibility actions. */
 @Composable
-fun ZivLibraryRow(title: String, detail: String?, icon: ZivPlaybackIcon, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true, trailing: @Composable () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-        .clip(RoundedCornerShape(18.dp)).background(MiuixTheme.colorScheme.surfaceContainer)
-        .heightIn(min = 72.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+fun ZivLibraryRow(
+    title: String,
+    detail: String?,
+    icon: ZivPlaybackIcon,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    trailing: @Composable () -> Unit = {},
+) {
+    val colors = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
+            .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.28f), shape) else Modifier)
+            .heightIn(min = 72.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ZivLibraryTile(icon)
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            ZivLibraryText(title)
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = 14.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = title,
+                color = if (selected) colors.primary else colors.onBackground,
+                fontSize = 16.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             detail?.takeIf { it.isNotBlank() }?.let { ZivLibraryText(it, secondary = true) }
         }
         trailing()
@@ -80,23 +139,154 @@ fun ZivLibraryRow(title: String, detail: String?, icon: ZivPlaybackIcon, onClick
 }
 
 @Composable
+fun ZivEmptyState(
+    icon: ZivPlaybackIcon,
+    message: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.primary.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ZivPlaybackGlyph(icon, Modifier.size(30.dp), color = colors.primary.copy(alpha = 0.75f))
+        }
+        Text(
+            text = message,
+            color = colors.onSurfaceVariantSummary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        action?.invoke()
+    }
+}
+
+@Composable
 fun ZivLibraryDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        ZivLibrarySurface(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedCornerShape(24.dp)).padding(0.dp)) {
-            Row(Modifier.padding(start = 20.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ZivLibraryText(title, Modifier.weight(1f))
+        ZivLibrarySurface(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .padding(0.dp),
+        ) {
+            Row(
+                Modifier.padding(start = 22.dp, top = 12.dp, end = 6.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    color = MiuixTheme.colorScheme.onBackground,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, title, onDismiss)
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp), content = content)
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                content = content,
+            )
         }
     }
 }
 
 @Composable
 fun ZivLibraryMenuItem(label: String, onClick: () -> Unit, selected: Boolean = false) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        ZivLibraryText(label, Modifier.weight(1f))
-        if (selected) ZivPlaybackGlyph(ZivPlaybackIcon.CHECK, color = MiuixTheme.colorScheme.onBackground)
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .heightIn(min = 50.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            color = if (selected) colors.primary else colors.onBackground,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        if (selected) {
+            ZivPlaybackGlyph(ZivPlaybackIcon.CHECK, Modifier.size(20.dp), color = colors.primary)
+        }
+    }
+}
+
+@Composable
+fun ZivScanningBanner(
+    text: String,
+    cancelDescription: String,
+    onCancel: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.primary.copy(alpha = 0.08f))
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ZivLoadingIndicator(Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        ZivLibraryText(text, Modifier.weight(1f), secondary = true)
+        ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, cancelDescription, onCancel)
+    }
+}
+
+@Composable
+fun ZivPlayAllButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.04f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ZivPlaybackGlyph(
+            ZivPlaybackIcon.PLAY,
+            Modifier.size(16.dp),
+            enabled = enabled,
+            color = colors.primary,
+        )
+        Text(
+            text = label,
+            color = colors.primary.copy(alpha = if (enabled) 1f else 0.4f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
