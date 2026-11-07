@@ -5,11 +5,14 @@ package io.github.joyelliot.zivplayer.feature.player
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-/** The outer thirds seek; the middle third retains play/pause. Step is always five seconds. */
-internal fun doubleTapSeekDelta(horizontalFraction: Float): Long = when {
-    horizontalFraction < 1f / 3f -> -5_000L
-    horizontalFraction > 2f / 3f -> 5_000L
-    else -> 0L
+/** The outer thirds seek; the middle third retains play/pause. */
+internal fun doubleTapSeekDelta(horizontalFraction: Float, stepSeconds: Int = 5): Long {
+    val stepMs = stepSeconds.coerceIn(5, 60) * 1_000L
+    return when {
+        horizontalFraction < 1f / 3f -> -stepMs
+        horizontalFraction > 2f / 3f -> stepMs
+        else -> 0L
+    }
 }
 
 internal fun doubleTapSeekPosition(positionMs: Long, durationMs: Long, deltaMs: Long): Long =

@@ -2,6 +2,8 @@
 
 package io.github.joyelliot.zivplayer.feature.player
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,11 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -55,46 +56,138 @@ fun PlayerQuickMenu(
     PlayerSidePanel(title, stringResource(R.string.player_close_menu), onDismiss,
         onBack = if (page != PlayerQuickPage.MAIN) ({ page = PlayerQuickPage.MAIN }) else null, insets = contentInsets) {
         Crossfade(page, Modifier.weight(1f), animationSpec = tween(160), label = "quick menu page") { displayedPage ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 8.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 when (displayedPage) {
                     PlayerQuickPage.MAIN -> {
-                        Row(Modifier.fillMaxWidth()) {
-                            QuickTile(ZivPlaybackIcon.SPEED, stringResource(R.string.player_speed_title), Modifier.weight(1f), state.canSetSpeed) { page = PlayerQuickPage.SPEED }
-                            QuickTile(ZivPlaybackIcon.AUDIO, stringResource(R.string.player_audio_tracks), Modifier.weight(1f)) { page = PlayerQuickPage.AUDIO }
-                            QuickTile(ZivPlaybackIcon.SUBTITLES, stringResource(R.string.player_subtitles), Modifier.weight(1f)) { page = PlayerQuickPage.SUBTITLE }
+                        val activeFit = videoOptions.firstOrNull { it.selected }?.label
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QuickTile(
+                                icon = ZivPlaybackIcon.SPEED,
+                                label = stringResource(R.string.player_speed_title),
+                                subtitle = formatPlaybackSpeed(state.playbackSpeed),
+                                modifier = Modifier.weight(1f),
+                                enabled = state.canSetSpeed,
+                            ) { page = PlayerQuickPage.SPEED }
+                            QuickTile(
+                                icon = ZivPlaybackIcon.AUDIO,
+                                label = stringResource(R.string.player_audio_tracks),
+                                modifier = Modifier.weight(1f),
+                            ) { page = PlayerQuickPage.AUDIO }
+                            QuickTile(
+                                icon = ZivPlaybackIcon.SUBTITLES,
+                                label = stringResource(R.string.player_subtitles),
+                                modifier = Modifier.weight(1f),
+                            ) { page = PlayerQuickPage.SUBTITLE }
                         }
-                        Row(Modifier.fillMaxWidth()) {
-                            QuickTile(ZivPlaybackIcon.FIT, stringResource(R.string.player_video_fit), Modifier.weight(1f), videoOptions.isNotEmpty()) { page = PlayerQuickPage.VIDEO }
-                            QuickTile(ZivPlaybackIcon.REPEAT, stringResource(when (state.repeatMode) {
-                                PlayerRepeatMode.OFF -> R.string.player_repeat_off
-                                PlayerRepeatMode.ONE -> R.string.player_repeat_one
-                                PlayerRepeatMode.ALL -> R.string.player_repeat_all
-                            }), Modifier.weight(1f), state.canSetRepeat) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QuickTile(
+                                icon = ZivPlaybackIcon.FIT,
+                                label = stringResource(R.string.player_video_fit),
+                                subtitle = activeFit,
+                                modifier = Modifier.weight(1f),
+                                enabled = videoOptions.isNotEmpty(),
+                            ) { page = PlayerQuickPage.VIDEO }
+                            QuickTile(
+                                icon = ZivPlaybackIcon.REPEAT,
+                                label = stringResource(when (state.repeatMode) {
+                                    PlayerRepeatMode.OFF -> R.string.player_repeat_off
+                                    PlayerRepeatMode.ONE -> R.string.player_repeat_one
+                                    PlayerRepeatMode.ALL -> R.string.player_repeat_all
+                                }),
+                                modifier = Modifier.weight(1f),
+                                enabled = state.canSetRepeat,
+                            ) {
                                 onRepeatModeChange(PlayerRepeatMode.entries[(state.repeatMode.ordinal + 1) % PlayerRepeatMode.entries.size])
                             }
-                            QuickTile(ZivPlaybackIcon.LIST, stringResource(R.string.player_queue), Modifier.weight(1f), onQueue != null) { onQueue?.invoke() }
+                            QuickTile(
+                                icon = ZivPlaybackIcon.LIST,
+                                label = stringResource(R.string.player_queue),
+                                subtitle = "${state.queue.size}",
+                                modifier = Modifier.weight(1f),
+                                enabled = onQueue != null,
+                            ) { onQueue?.invoke() }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            ZivPlaybackGlyph(ZivPlaybackIcon.VOLUME, Modifier.size(20.dp))
-                            ZivPlaybackText(stringResource(R.string.player_volume), Modifier.padding(start = 10.dp).weight(1f))
-                            ZivPlaybackText("${(state.volume * 100).toInt()}%", secondary = true, compact = true)
+
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                ZivPlaybackGlyph(ZivPlaybackIcon.VOLUME, Modifier.size(20.dp))
+                                ZivPlaybackText(stringResource(R.string.player_volume), Modifier.padding(start = 10.dp).weight(1f))
+                                ZivPlaybackText("${(state.volume * 100).toInt()}%", secondary = true, compact = true)
+                            }
+                            var volume by remember(state.volume) { mutableFloatStateOf(state.volume.coerceIn(0f, 1f)) }
+                            ZivPlaybackSlider(
+                                volume,
+                                { volume = it; onVolumeChange(it) },
+                                { onVolumeChange(volume) },
+                                Modifier.fillMaxWidth(),
+                                state.canSetVolume,
+                                description = stringResource(R.string.player_volume),
+                                onCancel = { volume = state.volume },
+                            )
                         }
-                        var volume by remember(state.volume) { mutableFloatStateOf(state.volume.coerceIn(0f, 1f)) }
-                        ZivPlaybackSlider(volume, { volume = it; onVolumeChange(it) }, { onVolumeChange(volume) }, Modifier.fillMaxWidth(),
-                            state.canSetVolume, description = stringResource(R.string.player_volume), onCancel = { volume = state.volume })
-                        onPictureInPicture?.let { action -> ChoiceRow(stringResource(R.string.player_pip), false, state.canRenderVideo && state.hasVideo) { onDismiss(); action() } }
-                        onOpenMedia?.let { action -> ChoiceRow(stringResource(R.string.player_open_media), false) { onDismiss(); action() } }
-                        onStop?.let { action -> ChoiceRow(stringResource(R.string.player_stop), false, state.canStop) { onDismiss(); action() } }
-                        ZivPlaybackText(stringResource(R.string.player_gesture_help), Modifier.padding(horizontal = 4.dp), secondary = true, compact = true, maxLines = 6)
+
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.05f)),
+                        ) {
+                            onPictureInPicture?.let { action ->
+                                ActionRow(
+                                    icon = ZivPlaybackIcon.PIP,
+                                    label = stringResource(R.string.player_pip),
+                                    enabled = state.canRenderVideo && state.hasVideo,
+                                ) { onDismiss(); action() }
+                            }
+                            onOpenMedia?.let { action ->
+                                ActionRow(
+                                    icon = ZivPlaybackIcon.FOLDER,
+                                    label = stringResource(R.string.player_open_media),
+                                    enabled = true,
+                                ) { onDismiss(); action() }
+                            }
+                            onStop?.let { action ->
+                                ActionRow(
+                                    icon = ZivPlaybackIcon.CLOSE,
+                                    label = stringResource(R.string.player_stop),
+                                    enabled = state.canStop,
+                                ) { onDismiss(); action() }
+                            }
+                        }
+
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.03f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            ZivPlaybackText(
+                                stringResource(R.string.player_gesture_help),
+                                secondary = true,
+                                compact = true,
+                                maxLines = 6,
+                            )
+                        }
                     }
                     PlayerQuickPage.SPEED -> {
                         listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f).chunked(3).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { speed ->
                                     Box(Modifier.weight(1f).height(52.dp).semantics { selected = state.playbackSpeed == speed }
-                                        .background(if (state.playbackSpeed == speed) Color(0x3352B9FF) else Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
+                                        .background(if (state.playbackSpeed == speed) Color(0x3352B9FF) else Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
                                         .clickable(enabled = state.canSetSpeed, role = Role.RadioButton) { onPlaybackSpeedChange(speed) },
                                         contentAlignment = Alignment.Center) { ZivPlaybackText(formatPlaybackSpeed(speed), secondary = !state.canSetSpeed) }
                                 }
@@ -110,7 +203,7 @@ fun PlayerQuickMenu(
                         tracks.forEach { track -> ChoiceRow(track.label, track.selected, state.canSelectTracks) { onSelectTrack(kind, track.id) } }
                         if (kind == PlayerTrackKind.SUBTITLE) {
                             Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                            ChoiceRow(stringResource(R.string.player_open_subtitle), false, state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
+                            ActionRow(ZivPlaybackIcon.FOLDER, stringResource(R.string.player_open_subtitle), state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
                             state.subtitleMessage?.let { ZivPlaybackText(it, Modifier.padding(12.dp), secondary = true) }
                         }
                     }
@@ -122,20 +215,58 @@ fun PlayerQuickMenu(
 }
 
 @Composable
-private fun QuickTile(icon: ZivPlaybackIcon, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(44.dp).background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            ZivPlaybackGlyph(icon, Modifier.size(23.dp), enabled)
+private fun QuickTile(
+    icon: ZivPlaybackIcon,
+    label: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            ZivPlaybackGlyph(icon, Modifier.size(22.dp), enabled)
         }
-        ZivPlaybackText(label, Modifier.padding(horizontal = 2.dp), secondary = !enabled, compact = true, maxLines = 2, textAlign = TextAlign.Center)
+        ZivPlaybackText(label, Modifier.padding(horizontal = 2.dp), secondary = !enabled, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+        if (subtitle != null) {
+            ZivPlaybackText(subtitle, secondary = true, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(
+    icon: ZivPlaybackIcon,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ZivPlaybackGlyph(icon, Modifier.size(20.dp), enabled = enabled)
+        ZivPlaybackText(label, Modifier.weight(1f), secondary = !enabled, maxLines = 2)
     }
 }
 
 @Composable
 private fun ChoiceRow(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { selected = checked }
-        .background(if (checked) Color(0x2252B9FF) else Color.Transparent, RoundedCornerShape(6.dp))
+        .background(if (checked) Color(0x2252B9FF) else Color.Transparent, RoundedCornerShape(10.dp))
         .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         ZivPlaybackText(label, Modifier.weight(1f), secondary = !enabled, maxLines = 3)

@@ -41,9 +41,11 @@ internal fun PlayerVideoGestures(
     onVolumeChange: (Float) -> Unit = {},
     onLevelPreview: (Boolean, Float?) -> Unit = { _, _ -> },
     onDoubleTapSeek: (Long) -> Unit = {},
+    seekStepSeconds: Int = 5,
     modifier: Modifier = Modifier,
 ) {
     val current by rememberUpdatedState(state)
+    val currentSeekStep by rememberUpdatedState(seekStepSeconds)
     val toggle by rememberUpdatedState(onToggleControls)
     val playPause by rememberUpdatedState(onPlayPause)
     val seek by rememberUpdatedState(onSeekTo)
@@ -108,7 +110,7 @@ internal fun PlayerVideoGestures(
                             (latest.position - lastTapPosition).getDistance() < configuration.touchSlop * 6f) {
                             singleTapJob?.cancel()
                             lastTapTime = Long.MIN_VALUE
-                            val delta = doubleTapSeekDelta(origin.x / size.width.coerceAtLeast(1))
+                            val delta = doubleTapSeekDelta(origin.x / size.width.coerceAtLeast(1), currentSeekStep)
                             if (delta == 0L) {
                                 if (current.canPlayPause) playPause()
                             } else if (current.canSeek && duration != null) {

@@ -563,7 +563,8 @@ fun ZivPlayerApp(
                                 statusMessage = selectionNotice?.toUserMessage(),
                                 exitDescription = stringResource(if (playerReturnDestination in listOf(AppDestination.VIDEO, AppDestination.AUDIO))
                                     io.github.joyelliot.zivplayer.feature.library.R.string.library_back_folders
-                                else io.github.joyelliot.zivplayer.feature.player.R.string.player_back))
+                                else io.github.joyelliot.zivplayer.feature.player.R.string.player_back),
+                                seekStepSeconds = preferences.seekStepSeconds)
                             AnimatedVisibility(showQueue && showsControls && !presentation.dragging,
                                 enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
                                 PlayerQueuePanel(playerState, { showQueue = false }, onSelectQueueItem, controlInsets)

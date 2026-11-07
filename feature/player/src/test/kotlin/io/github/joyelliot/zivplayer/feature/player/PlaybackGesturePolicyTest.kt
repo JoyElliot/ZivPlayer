@@ -14,6 +14,8 @@ class PlaybackGesturePolicyTest {
         assertEquals(0L, doubleTapSeekDelta(2f / 3f))
         assertEquals(5_000L, doubleTapSeekDelta(0.68f))
         assertEquals(5_000L, doubleTapSeekDelta(0.9f))
+        assertEquals(-15_000L, doubleTapSeekDelta(0.1f, stepSeconds = 15))
+        assertEquals(30_000L, doubleTapSeekDelta(0.9f, stepSeconds = 30))
     }
 
     @Test fun doubleTapClampsToActualMediaEndpoints() {
