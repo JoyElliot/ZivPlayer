@@ -15,8 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.core.media.LibraryFolder
 import io.github.joyelliot.zivplayer.core.media.LibraryFolderStatus
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
@@ -24,6 +24,7 @@ import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.designsystem.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private enum class Filter { FOLDERS, ALL, VIDEO, AUDIO, FAVORITES, HIDDEN }
 enum class LibraryMediaKind { VIDEO, AUDIO }
@@ -141,20 +142,53 @@ fun LibraryScreen(
             ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
             ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
         } else ZivSearchEntry(stringResource(R.string.library_search), { searching = true }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        if (selectedFolderId == null) Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Filter.entries.filter { it != Filter.HIDDEN && (mediaKind == null || it !in listOf(Filter.VIDEO, Filter.AUDIO)) }.forEach { item ->
-                ZivLibraryChip(stringResource(item.label()), filter == item) { filter = item }
+        if (selectedFolderId == null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Filter.entries
+                    .filter { mediaKind == null || it !in listOf(Filter.VIDEO, Filter.AUDIO) }
+                    .forEach { item ->
+                        ZivLibraryChip(stringResource(item.label()), filter == item) { filter = item }
+                    }
             }
         }
-        if (scanningFolderId != null) Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZivLibraryText(pluralStringResource(R.plurals.library_found, scannedCount, scannedCount), Modifier.weight(1f), secondary = true)
-            ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_cancel), onCancelScan)
+        if (scanningFolderId != null) {
+            ZivScanningBanner(
+                text = pluralStringResource(R.plurals.library_found, scannedCount, scannedCount),
+                cancelDescription = stringResource(R.string.library_cancel),
+                onCancel = onCancelScan,
+            )
         }
-        message?.let { ZivStatusText(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
-        if (browseMedia) Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZivLibraryText(pluralStringResource(R.plurals.library_items, shown.size, shown.size), Modifier.weight(1f), secondary = true)
-            ZivLibraryIconButton(ZivPlaybackIcon.PLAY, stringResource(R.string.library_play_all), { onOpenQueue(shown.toList(), 0) }, enabled = shown.isNotEmpty())
+        message?.let { ZivStatusText(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+        if (browseMedia) {
+            val playAllLabel = stringResource(R.string.library_play_all)
+            val folderPrefix = selectedFolder?.let { folder ->
+                if (selectedPath.isEmpty()) "${folder.name} · " else "${folder.name} › $selectedPath · "
+            }.orEmpty()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ZivLibraryText(
+                    text = folderPrefix + pluralStringResource(R.plurals.library_items, shown.size, shown.size),
+                    modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
+                    secondary = true,
+                    maxLines = 1,
+                )
+                ZivPlayAllButton(
+                    label = playAllLabel,
+                    enabled = shown.isNotEmpty(),
+                    onClick = { onOpenQueue(shown.toList(), 0) },
+                )
+            }
         }
         if (loading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { ZivLoadingIndicator() }
         else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
@@ -173,15 +207,25 @@ fun LibraryScreen(
                     }
                 }
                 if (!loading && directories.isEmpty()) item {
-                    Column(Modifier.fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ZivLibraryText(stringResource(if (folders.isEmpty()) R.string.library_folder_hint else R.string.library_empty), secondary = true)
-                        if (folders.isEmpty()) ZivPrimaryButton(stringResource(R.string.library_add_folder), onAddFolder)
-                    }
+                    ZivEmptyState(
+                        icon = ZivPlaybackIcon.FOLDER,
+                        message = stringResource(if (folders.isEmpty()) R.string.library_folder_hint else R.string.library_empty),
+                        action = if (folders.isEmpty()) ({
+                            ZivPrimaryButton(stringResource(R.string.library_add_folder), onAddFolder)
+                        }) else null,
+                    )
                 }
             } else {
                 items(shown, key = { "${it.folderId}:${it.sourceUri.value}" }) { item ->
                     val audio = MediaFileClassifier.isAudio(item.title, item.mimeType)
-                    val detail = listOfNotNull(item.sizeBytes?.let(::formatLibrarySize), item.directoryPath().takeIf { it.isNotBlank() && selectedFolderId == null }).joinToString(" · ")
+                    val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
+                    val favBadge = if (item.favorite) "★" else null
+                    val detail = listOfNotNull(
+                        favBadge,
+                        ext,
+                        item.sizeBytes?.let(::formatLibrarySize),
+                        item.directoryPath().takeIf { it.isNotBlank() && selectedFolderId == null },
+                    ).joinToString(" · ")
                     ZivLibraryRow(item.title, detail, if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
                         onClick = {
                             if (shown.size > MAX_LIBRARY_QUEUE_ITEMS) onOpen(item)
@@ -190,7 +234,12 @@ fun LibraryScreen(
                         ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_file_actions, item.title), { actionMedia = item; menu = Menu.MEDIA })
                     }
                 }
-                if (!loading && shown.isEmpty()) item { ZivLibraryText(stringResource(R.string.library_empty), Modifier.padding(24.dp), secondary = true) }
+                if (!loading && shown.isEmpty()) item {
+                    ZivEmptyState(
+                        icon = if (mediaKind == LibraryMediaKind.AUDIO) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                        message = stringResource(R.string.library_empty),
+                    )
+                }
             }
         }
         nowPlaying()
@@ -208,9 +257,7 @@ fun LibraryScreen(
                     ZivLibraryMenuItem(stringResource(R.string.library_open_file), { menu = null; onOpenFile() })
                     ZivLibraryMenuItem(stringResource(R.string.library_add_folder), { menu = null; onAddFolder() })
                     ZivLibraryMenuItem(stringResource(R.string.library_manage_folders), { menu = Menu.MANAGE })
-                    ZivLibraryMenuItem(stringResource(R.string.library_history), { menu = null; onHistory() })
                     ZivLibraryMenuItem(stringResource(R.string.library_hidden), { menu = null; selectedFolderId = null; filter = Filter.HIDDEN })
-                    ZivLibraryMenuItem(stringResource(R.string.library_settings), { menu = null; onSettings() })
                 }
                 Menu.SORT -> Sort.entries.forEach { item ->
                     ZivLibraryMenuItem(stringResource(when (item) {
