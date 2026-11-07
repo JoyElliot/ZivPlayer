@@ -3,8 +3,6 @@
 package io.github.joyelliot.zivplayer.platform.exoplayer
 
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
-import io.github.joyelliot.zivplayer.core.model.RenderQuality
-import io.github.joyelliot.zivplayer.core.model.ToneMappingMode
 
 /** 只按已知格式选择解析器，不把未知字幕伪装成 SRT。 */
 internal fun subtitleMimeType(locator: String, title: String?): String {
@@ -22,8 +20,6 @@ internal fun subtitleMimeType(locator: String, title: String?): String {
 
 internal fun unsupportedSettings(options: PlaybackOptions): String? {
     val unsupported = buildList {
-        if (options.quality != RenderQuality.BALANCED) add("自定义缩放算法")
-        if (options.toneMapping != ToneMappingMode.AUTOMATIC) add("指定色调映射算法")
         if (options.shaders.ids.isNotEmpty()) add("视频 shader")
     }
     return unsupported.takeIf { it.isNotEmpty() }?.joinToString("、", "当前播放器暂不应用：", "。原设置已保留。")

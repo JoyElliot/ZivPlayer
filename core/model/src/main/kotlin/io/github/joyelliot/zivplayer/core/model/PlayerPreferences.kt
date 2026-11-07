@@ -5,10 +5,7 @@ package io.github.joyelliot.zivplayer.core.model
 enum class AppearanceMode { SYSTEM, LIGHT, DARK }
 enum class NavigationStyle { LIQUID_GLASS, SIMPLE }
 enum class DecoderMode { AUTOMATIC, SOFTWARE }
-enum class RenderQuality { EFFICIENT, BALANCED, HIGH }
 enum class VideoFit { FIT, FILL, STRETCH }
-enum class DeinterlaceMode { OFF, AUTOMATIC, ON }
-enum class ToneMappingMode { AUTOMATIC, BT2390, HABLE, CLIP }
 enum class SubtitleColor { WHITE, YELLOW, GREEN }
 enum class TrackLanguage(val tag: String) {
     MEDIA_DEFAULT(""), CHINESE("zh"), ENGLISH("en"), JAPANESE("ja"), KOREAN("ko"),
@@ -31,10 +28,7 @@ class ShaderChain(ids: List<PlaybackResourceId> = emptyList()) {
 /** Portable playback intent. Native option names and imported resource paths belong to the adapter. */
 data class PlaybackOptions(
     val decoder: DecoderMode = DecoderMode.AUTOMATIC,
-    val quality: RenderQuality = RenderQuality.BALANCED,
     val videoFit: VideoFit = VideoFit.FIT,
-    val deinterlace: DeinterlaceMode = DeinterlaceMode.OFF,
-    val toneMapping: ToneMappingMode = ToneMappingMode.AUTOMATIC,
     val audioDelayMs: Int = 0,
     val subtitleDelayMs: Int = 0,
     val subtitleScalePercent: Int = 100,

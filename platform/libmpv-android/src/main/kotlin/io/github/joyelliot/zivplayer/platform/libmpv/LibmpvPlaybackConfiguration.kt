@@ -27,27 +27,14 @@ internal data class MpvPlaybackConfiguration(val options: PlaybackOptions = Play
 
     fun properties(): Map<String, String> = linkedMapOf(
         "hwdec" to if (options.decoder == DecoderMode.SOFTWARE) "no" else "mediacodec,mediacodec-copy",
-        "scale" to when (options.quality) {
-            RenderQuality.EFFICIENT -> "bilinear"
-            RenderQuality.BALANCED -> "spline36"
-            RenderQuality.HIGH -> "ewa_lanczossharp"
-        },
-        "cscale" to if (options.quality == RenderQuality.HIGH) "spline36" else "bilinear",
-        "dscale" to if (options.quality == RenderQuality.EFFICIENT) "bilinear" else "mitchell",
-        "correct-downscaling" to if (options.quality == RenderQuality.HIGH) "yes" else "no",
+        "scale" to "spline36",
+        "cscale" to "bilinear",
+        "dscale" to "mitchell",
+        "correct-downscaling" to "no",
         "keepaspect" to if (options.videoFit == VideoFit.STRETCH) "no" else "yes",
         "panscan" to if (options.videoFit == VideoFit.FILL) "1" else "0",
-        "deinterlace" to when (options.deinterlace) {
-            DeinterlaceMode.OFF -> "no"
-            DeinterlaceMode.AUTOMATIC -> "auto"
-            DeinterlaceMode.ON -> "yes"
-        },
-        "tone-mapping" to when (options.toneMapping) {
-            ToneMappingMode.AUTOMATIC -> "auto"
-            ToneMappingMode.BT2390 -> "bt.2390"
-            ToneMappingMode.HABLE -> "hable"
-            ToneMappingMode.CLIP -> "clip"
-        },
+        "deinterlace" to "no",
+        "tone-mapping" to "auto",
         "audio-delay" to (options.audioDelayMs / 1000.0).toString(),
         "sub-delay" to (options.subtitleDelayMs / 1000.0).toString(),
         "sub-scale" to (options.subtitleScalePercent / 100.0).toString(),

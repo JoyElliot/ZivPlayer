@@ -53,10 +53,7 @@ internal object PlayerPreferencesCodec {
             seekStepSeconds = integer("seek-step", 10, 5..60),
             options = PlaybackOptions(
                 decoder = enum(p, "decoder", DecoderMode.AUTOMATIC),
-                quality = enum(p, "quality", RenderQuality.BALANCED),
                 videoFit = enum(p, "video-fit", VideoFit.FIT),
-                deinterlace = enum(p, "deinterlace", DeinterlaceMode.OFF),
-                toneMapping = enum(p, "tone-mapping", ToneMappingMode.AUTOMATIC),
                 audioDelayMs = integer("audio-delay", 0, -10000..10000),
                 subtitleDelayMs = integer("subtitle-delay", 0, -60000..60000),
                 subtitleScalePercent = integer("subtitle-scale", 100, 50..300),
@@ -98,9 +95,11 @@ internal object PlayerPreferencesCodec {
         integer("speed", value.defaultPlaybackRate.value)
         integer("seek-step", value.seekStepSeconds)
         with(value.options) {
-            string("decoder", decoder.name); string("quality", quality.name)
-            string("video-fit", videoFit.name); string("deinterlace", deinterlace.name)
-            string("tone-mapping", toneMapping.name)
+            string("decoder", decoder.name)
+            string("video-fit", videoFit.name)
+            p.remove(stringPreferencesKey("quality"))
+            p.remove(stringPreferencesKey("deinterlace"))
+            p.remove(stringPreferencesKey("tone-mapping"))
             integer("audio-delay", audioDelayMs); integer("subtitle-delay", subtitleDelayMs)
             integer("subtitle-scale", subtitleScalePercent); integer("subtitle-position", subtitlePositionPercent)
             integer("subtitle-border", subtitleBorderSize); string("subtitle-color", subtitleColor.name)

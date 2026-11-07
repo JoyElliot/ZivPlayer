@@ -13,7 +13,7 @@ import io.github.joyelliot.zivplayer.core.model.QueueItem
 import io.github.joyelliot.zivplayer.core.model.QueueItemId
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.DecoderMode
-import io.github.joyelliot.zivplayer.core.model.RenderQuality
+import io.github.joyelliot.zivplayer.core.model.VideoFit
 import io.github.joyelliot.zivplayer.core.player.ErrorRecovery
 import io.github.joyelliot.zivplayer.core.player.PlayerErrorKind
 import io.github.joyelliot.zivplayer.core.player.runtime.BackendEvent
@@ -187,11 +187,11 @@ class LibmpvBackendTest {
         val backend = LibmpvBackend(TestContext, MpvClientFactory { client }, { "/test/mpv" })
         backend.load(loadRequest())
         val before = client.strings.toMap()
-        client.stringFailure = { name, value -> name == "scale" && value == "ewa_lanczossharp" }
+        client.stringFailure = { name, value -> name == "keepaspect" && value == "no" }
         assertNotNull(runCatching { backend.configure(PlaybackOptions(decoder = DecoderMode.SOFTWARE,
-            quality = RenderQuality.HIGH), LibmpvResourcePaths()) }.exceptionOrNull())
+            videoFit = VideoFit.STRETCH), LibmpvResourcePaths()) }.exceptionOrNull())
         assertEquals(before, client.strings)
-        assertEquals(listOf("hwdec", "scale", "scale", "hwdec"), client.stringWrites.takeLast(4))
+        assertEquals(listOf("hwdec", "keepaspect", "keepaspect", "hwdec"), client.stringWrites.takeLast(4))
         client.stringFailure = { _, _ -> false }
         backend.play() // A fully restored engine remains usable.
         backend.close()
@@ -202,8 +202,8 @@ class LibmpvBackendTest {
         val client = FakeMpvClient()
         val backend = LibmpvBackend(TestContext, MpvClientFactory { client }, { "/test/mpv" })
         backend.load(loadRequest())
-        client.stringFailure = { name, _ -> name == "scale" }
-        assertNotNull(runCatching { backend.configure(PlaybackOptions(quality = RenderQuality.HIGH), LibmpvResourcePaths()) }.exceptionOrNull())
+        client.stringFailure = { name, _ -> name == "keepaspect" }
+        assertNotNull(runCatching { backend.configure(PlaybackOptions(videoFit = VideoFit.STRETCH), LibmpvResourcePaths()) }.exceptionOrNull())
         val failure = withTimeout(1_000) { backend.events.take(1).toList().single() } as BackendEvent.Failure
         assertEquals(ErrorRecovery.RESET, failure.error.recovery)
         assertNotNull(runCatching { backend.play() }.exceptionOrNull())

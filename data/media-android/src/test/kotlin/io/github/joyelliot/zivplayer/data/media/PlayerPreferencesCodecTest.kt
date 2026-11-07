@@ -15,7 +15,7 @@ class PlayerPreferencesCodecTest {
         val value = PlayerPreferences(options = PlaybackOptions(decoderFallback = false,
             matchFrameRate = false, skipSilence = true, preferredAudioLanguage = TrackLanguage.JAPANESE,
             preferredSubtitleLanguage = TrackLanguage.CHINESE, audioDelayMs = -250,
-            subtitleDelayMs = 1500, quality = RenderQuality.HIGH))
+            subtitleDelayMs = 1500))
         PlayerPreferencesCodec.encode(value, stored)
         assertEquals(value, PlayerPreferencesCodec.decode(stored))
         stored[stringPreferencesKey("audio-language")] = "obsolete-language"
