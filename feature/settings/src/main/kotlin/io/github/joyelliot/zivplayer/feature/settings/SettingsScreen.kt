@@ -23,8 +23,6 @@ enum class SettingsPage(val title: Int, val icon: ZivPlaybackIcon) {
     VIDEO(R.string.settings_video, ZivPlaybackIcon.FIT),
     AUDIO(R.string.settings_audio, ZivPlaybackIcon.AUDIO),
     SUBTITLES(R.string.settings_subtitles, ZivPlaybackIcon.SUBTITLES),
-    FONTS(R.string.settings_fonts, ZivPlaybackIcon.SUBTITLES),
-    RESOURCES(R.string.settings_resources, ZivPlaybackIcon.FOLDER),
     DIAGNOSTICS(R.string.settings_diagnostics, ZivPlaybackIcon.LIST),
 }
 
@@ -60,8 +58,6 @@ fun SettingsScreen(
         }
 
         ZivSettingsGroup(title = stringResource(R.string.settings_group_data)) {
-            SettingsNavigationRow(SettingsPage.RESOURCES, stringResource(R.string.settings_resources_summary), onOpenPage)
-            ZivSettingsDivider()
             SettingsNavigationRow(SettingsPage.DIAGNOSTICS, stringResource(R.string.settings_diagnostics_summary), onOpenPage)
         }
 
@@ -99,9 +95,10 @@ fun SettingsDetailScreen(
     busy: Boolean,
     onUpdate: ((PlayerPreferences) -> PlayerPreferences) -> Unit,
     onImport: (PlaybackResourceKind) -> Unit,
+    onImportFolder: (PlaybackResourceKind) -> Unit = {},
     onDelete: (PlaybackResource) -> Unit,
     onBack: () -> Unit,
-    onOpenPage: (SettingsPage) -> Unit,
+    onOpenPage: (SettingsPage) -> Unit = {},
 ) {
     val options = value.options
     var activePicker by remember { mutableStateOf<SettingsPicker?>(null) }
@@ -281,36 +278,9 @@ fun SettingsDetailScreen(
             }
 
             SettingsPage.SUBTITLES -> {
-                ZivSettingsGroup(title = stringResource(R.string.settings_section_sub_preview)) {
-                    SubtitleStylePreviewCard(options)
-                }
-
-                ZivSettingsGroup(
-                    title = stringResource(R.string.settings_section_sub_sync),
-                    footer = stringResource(R.string.settings_language_hint),
-                ) {
-                    ZivSettingsSelectRow(
-                        title = stringResource(R.string.settings_sub_language),
-                        value = languageLabel(options.preferredSubtitleLanguage),
-                        onClick = { activePicker = SettingsPicker.SUBTITLE_LANGUAGE },
-                    )
-                    ZivSettingsDivider()
-                    SettingSliderRow(
-                        title = stringResource(R.string.settings_sub_delay),
-                        value = options.subtitleDelayMs,
-                        range = -60000..60000,
-                        step = 100,
-                        coarseStep = 1000,
-                        suffix = "ms",
-                        resetValue = 0,
-                        detail = stringResource(R.string.settings_sub_delay_hint),
-                        onChanged = { changed ->
-                            onUpdate { it.copy(options = it.options.copy(subtitleDelayMs = changed)) }
-                        },
-                    )
-                }
-
                 ZivSettingsGroup(title = stringResource(R.string.settings_section_sub_style)) {
+                    SubtitleStylePreviewCard(options)
+                    ZivSettingsDivider()
                     ZivSegmentedRow(
                         title = stringResource(R.string.settings_sub_color),
                         options = listOf(
@@ -339,6 +309,7 @@ fun SettingsDetailScreen(
                         step = 5,
                         suffix = "%",
                         resetValue = 100,
+                        collapsible = true,
                         onChanged = { changed ->
                             onUpdate { it.copy(options = it.options.copy(subtitleScalePercent = changed)) }
                         },
@@ -351,6 +322,7 @@ fun SettingsDetailScreen(
                         step = 1,
                         suffix = "%",
                         resetValue = 100,
+                        collapsible = true,
                         onChanged = { changed ->
                             onUpdate { it.copy(options = it.options.copy(subtitlePositionPercent = changed)) }
                         },
@@ -364,47 +336,8 @@ fun SettingsDetailScreen(
                         },
                         detail = stringResource(R.string.settings_sub_override_hint),
                     )
-                    ZivSettingsDivider()
-                    ZivSettingsNavigationRow(
-                        title = stringResource(R.string.settings_fonts),
-                        detail = stringResource(
-                            R.string.settings_font_current,
-                            options.subtitleFontFamily ?: stringResource(R.string.option_default),
-                        ),
-                        icon = ZivPlaybackIcon.SUBTITLES,
-                        modifier = Modifier.testTag("settings_open_${SettingsPage.FONTS.name}"),
-                        onClick = { onOpenPage(SettingsPage.FONTS) },
-                    )
                 }
-            }
 
-            SettingsPage.RESOURCES -> {
-                val visibleResources = resources.filter { it.kind != PlaybackResourceKind.SHADER }
-                if (visibleResources.isEmpty()) {
-                    ZivSettingsGroup(footer = stringResource(R.string.settings_resource_hint)) {
-                        ZivEmptyState(
-                            icon = ZivPlaybackIcon.FOLDER,
-                            message = stringResource(R.string.settings_resource_empty),
-                        )
-                    }
-                } else {
-                    ZivSettingsGroup(
-                        title = stringResource(R.string.settings_resources),
-                        footer = stringResource(R.string.settings_resource_hint),
-                    ) {
-                        visibleResources.forEachIndexed { index, resource ->
-                            if (index > 0) ZivSettingsDivider()
-                            ResourceItemRow(
-                                resource = resource,
-                                busy = busy,
-                                onDelete = { onDelete(resource) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            SettingsPage.FONTS -> {
                 val fonts = resources.filter { it.kind == PlaybackResourceKind.FONT }
                 ZivSettingsGroup(
                     title = stringResource(R.string.settings_section_font_select),
@@ -437,12 +370,71 @@ fun SettingsDetailScreen(
                     }
                 }
 
-                ZivPrimaryButton(
-                    text = stringResource(R.string.settings_import_font),
-                    onClick = { onImport(PlaybackResourceKind.FONT) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ZivSecondaryButton(
+                        text = stringResource(R.string.settings_import_font),
+                        onClick = { onImport(PlaybackResourceKind.FONT) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy,
+                    )
+                    ZivSecondaryButton(
+                        text = stringResource(R.string.settings_import_font_folder),
+                        onClick = { onImportFolder(PlaybackResourceKind.FONT) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy,
+                    )
+                }
+
+                ZivSettingsGroup(
+                    title = stringResource(R.string.settings_section_sub_sync),
+                    footer = stringResource(R.string.settings_language_hint),
+                ) {
+                    ZivSettingsSelectRow(
+                        title = stringResource(R.string.settings_sub_language),
+                        value = languageLabel(options.preferredSubtitleLanguage),
+                        onClick = { activePicker = SettingsPicker.SUBTITLE_LANGUAGE },
+                    )
+                    ZivSettingsDivider()
+                    SettingSliderRow(
+                        title = stringResource(R.string.settings_sub_delay),
+                        value = options.subtitleDelayMs,
+                        range = -60000..60000,
+                        step = 100,
+                        suffix = "ms",
+                        resetValue = 0,
+                        detail = stringResource(R.string.settings_sub_delay_hint),
+                        collapsible = true,
+                        onChanged = { changed ->
+                            onUpdate { it.copy(options = it.options.copy(subtitleDelayMs = changed)) }
+                        },
+                    )
+                }
+
+                val subtitleCopies = resources.filter { it.kind == PlaybackResourceKind.SUBTITLE }
+                ZivSettingsGroup(
+                    title = stringResource(R.string.settings_section_sub_cache),
+                    footer = stringResource(R.string.settings_resource_hint),
+                ) {
+                    if (subtitleCopies.isEmpty()) {
+                        ZivText(
+                            text = stringResource(R.string.settings_resource_empty),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            secondary = true,
+                        )
+                    } else {
+                        subtitleCopies.forEachIndexed { index, resource ->
+                            if (index > 0) ZivSettingsDivider()
+                            ResourceItemRow(
+                                resource = resource,
+                                busy = busy,
+                                onDelete = { onDelete(resource) },
+                            )
+                        }
+                    }
+                }
             }
 
             SettingsPage.DIAGNOSTICS -> error("Diagnostics uses DiagnosticsScreen")
@@ -609,6 +601,7 @@ private fun SettingSliderRow(
     resetValue: Int = 0,
     coarseStep: Int? = null,
     detail: String? = null,
+    collapsible: Boolean = false,
     onChanged: (Int) -> Unit,
 ) {
     var draft by remember(value) { mutableIntStateOf(value) }
@@ -636,6 +629,7 @@ private fun SettingSliderRow(
         onValueChangeFinished = { onChanged(draft) },
         detail = detail,
         quickActions = actions,
+        collapsible = collapsible,
     )
 }
 

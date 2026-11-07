@@ -267,6 +267,9 @@ fun ZivPlayerApp(
     val importResource = rememberLauncherForActivityResult(OpenMediaDocument()) { selection ->
         selection?.let { settings?.importResource(it.uri, importKind) }
     }
+    val importResourceFolder = rememberLauncherForActivityResult(OpenMediaFolder()) { selection ->
+        selection?.let { settings?.importResourceFolder(it.uri, importKind) }
+    }
     val openMedia = rememberLauncherForActivityResult(OpenMediaDocument()) { selection ->
         selection?.let { openPlayerFrom(homeDestinations[homePages.selectedPage], it.uri.toString()); onDocumentSelected(it) }
     }
@@ -458,6 +461,7 @@ fun ZivPlayerApp(
                                 message = configurationMessage ?: settings?.message?.value, busy = settings?.busy?.value ?: false,
                                 onUpdate = { settings?.update(it) },
                                 onImport = { kind -> importKind = kind; importResource.launch(arrayOf("*/*")) },
+                                onImportFolder = { kind -> importKind = kind; importResourceFolder.launch(Unit) },
                                 onDelete = { settings?.deleteResource(it) }, onBack = { settingsPages.pop() },
                                 onOpenPage = { settingsPages.push(it.name) },
                             )

@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer.designsystem
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -33,9 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -379,71 +384,110 @@ fun ZivSettingsSliderCard(
     onValueChangeFinished: () -> Unit,
     detail: String? = null,
     quickActions: List<Pair<String, () -> Unit>> = emptyList(),
+    collapsible: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    var expanded by rememberSaveable(collapsible) { mutableStateOf(!collapsible) }
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
+        label = "slider_expand",
+    )
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .then(
+                    if (collapsible) {
+                        Modifier.clickable(role = Role.Button) { expanded = !expanded }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(title, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.primary.copy(alpha = 0.10f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = valueText,
-                    color = colors.primary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-        }
-        ZivSlider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            onValueChangeFinished = onValueChangeFinished,
-            stateDescription = "$title $valueText",
-        )
-        if (quickActions.isNotEmpty()) {
+            Text(
+                text = title,
+                color = colors.onBackground,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+            )
             Row(
-                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                quickActions.forEach { (label, action) ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.onBackground.copy(alpha = 0.06f))
-                            .clickable(role = Role.Button, onClick = action)
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = colors.onBackground,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                    }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.primary.copy(alpha = 0.10f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = valueText,
+                        color = colors.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                if (collapsible) {
+                    ZivPlaybackGlyph(
+                        ZivPlaybackIcon.CHEVRON_RIGHT,
+                        Modifier.size(18.dp).rotate(chevronAngle),
+                        color = colors.onSurfaceVariantSummary,
+                    )
                 }
             }
         }
-        detail?.takeIf { it.isNotBlank() }?.let {
-            Text(it, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+        AnimatedVisibility(visible = !collapsible || expanded) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ZivSlider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    valueRange = valueRange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    stateDescription = "$title $valueText",
+                )
+                if (quickActions.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        quickActions.forEach { (label, action) ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.onBackground.copy(alpha = 0.06f))
+                                    .clickable(role = Role.Button, onClick = action)
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = colors.onBackground,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                detail?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                }
+            }
         }
     }
 }

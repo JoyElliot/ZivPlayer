@@ -63,6 +63,21 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun importResourceFolder(treeUri: Uri, kind: PlaybackResourceKind) {
+        if (busy.value) return
+        busy.value = true
+        viewModelScope.launch {
+            try {
+                app.awaitResourceMaintenance()
+                val imported = app.mediaRepositories.resources.importDirectory(treeUri, kind)
+                message.value = if (imported.isEmpty()) "所选文件夹中未找到可用的字体文件"
+                else "已从文件夹导入 ${imported.size} 个字体"
+            } catch (failure: CancellationException) { throw failure
+            } catch (failure: Exception) { message.value = failure.message ?: "导入文件夹失败"
+            } finally { busy.value = false }
+        }
+    }
+
     fun deleteResource(resource: PlaybackResource) = operation {
         app.deletePlaybackResource(resource.id)
         message.value = "已删除应用内的导入副本"

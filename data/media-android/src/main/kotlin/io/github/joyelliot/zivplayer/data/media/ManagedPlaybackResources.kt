@@ -5,6 +5,7 @@ package io.github.joyelliot.zivplayer.data.media
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import io.github.joyelliot.zivplayer.core.media.PlaybackResource
@@ -48,6 +49,53 @@ class ManagedPlaybackResources internal constructor(
         } }
         import(uri, title, kind)
     }
+
+    suspend fun importDirectory(tree: Uri, kind: PlaybackResourceKind): List<PlaybackResource> =
+        withContext(Dispatchers.IO) {
+            require(tree.scheme == "content") { "Choose a folder using the document picker." }
+            val allowedExtensions = extensions(kind)
+            val discovered = mutableListOf<Pair<Uri, String>>()
+            val queue = ArrayDeque<String>()
+            queue.add(DocumentsContract.getTreeDocumentId(tree))
+            var directoriesVisited = 0
+            while (queue.isNotEmpty() && directoriesVisited < 200 && discovered.size < MAX_RESOURCES) {
+                ensureActive()
+                val parentId = queue.removeFirst()
+                directoriesVisited++
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                )
+                withTimeout(15_000) {
+                    providerCopies.run { isActive ->
+                        app.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                            while (cursor.moveToNext()) {
+                                if (!isActive()) throw kotlinx.coroutines.CancellationException("Import cancelled")
+                                val docId = cursor.getString(0) ?: continue
+                                val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                                val mime = cursor.getString(2)
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                    if (queue.size + directoriesVisited < 200) queue.add(docId)
+                                } else {
+                                    val ext = name.substringAfterLast('.', "").lowercase()
+                                    if (ext in allowedExtensions && discovered.size < MAX_RESOURCES) {
+                                        discovered.add(DocumentsContract.buildDocumentUriUsingTree(tree, docId) to name)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val imported = mutableListOf<PlaybackResource>()
+            for ((docUri, name) in discovered) {
+                ensureActive()
+                runCatching { import(docUri, name, kind) }.onSuccess { imported.add(it) }
+            }
+            imported
+        }
 
     suspend fun import(uri: Uri, title: String, kind: PlaybackResourceKind): PlaybackResource =
         withContext(Dispatchers.IO) {
