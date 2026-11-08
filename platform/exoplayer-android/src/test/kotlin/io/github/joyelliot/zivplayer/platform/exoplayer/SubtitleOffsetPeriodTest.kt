@@ -82,15 +82,15 @@ class SubtitleOffsetPeriodTest {
         assertEquals(60_000_000L, period.bufferedPositionUs)
     }
 
-    @Test fun smallSignedOffsetsClipOnlyTheTailAndKeepSentinels() {
+    @Test fun inRangeTracksKeepTheirLoadingPositionsEvenWhenBufferedPastTheEnd() {
         for (offset in listOf(-1_000_000L, 1_000_000L)) {
             var childPosition = 5_000_000L
             val period = SubtitleOffsetPeriod(child { _, _ -> childPosition }, offset)
             period.durationUs = 12_000_000
             assertEquals(childPosition + offset, period.bufferedPositionUs)
             childPosition = 12_000_000 - offset
-            assertEquals(C.TIME_END_OF_SOURCE, period.bufferedPositionUs)
-            assertEquals(C.TIME_END_OF_SOURCE, period.nextLoadPositionUs)
+            assertEquals(12_000_000L, period.bufferedPositionUs)
+            assertEquals(12_000_000L, period.nextLoadPositionUs)
             childPosition = C.TIME_UNSET
             assertEquals(C.TIME_UNSET, period.bufferedPositionUs)
             childPosition = C.TIME_END_OF_SOURCE

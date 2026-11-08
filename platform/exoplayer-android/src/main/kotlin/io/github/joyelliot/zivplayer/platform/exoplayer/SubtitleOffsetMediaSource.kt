@@ -120,10 +120,12 @@ internal class SubtitleOffsetPeriod(val child: MediaPeriod, private val offsetUs
     override fun discardBuffer(positionUs: Long, toKeyframe: Boolean) =
         child.discardBuffer(subtitleChildPosition(positionUs, offsetUs), toKeyframe)
     // A lazy sidecar may never load when all of its delayed samples lie past AV EOS.
-    // Both positions must terminate, otherwise CompositeSequenceableLoader can retain
-    // an old finite AV buffer and ClippingSampleStream never synthesizes text EOS.
+    // Only terminate an entirely out-of-range track. A buffered tail beyond the end
+    // must not suppress loading/reloading earlier in-range cues during a paused seek.
+    // Otherwise CompositeSequenceableLoader can retain an old finite AV buffer.
     private fun boundedPosition(positionUs: Long): Long = subtitleShiftTime(positionUs, offsetUs).let {
-        if (it != C.TIME_UNSET && it != C.TIME_END_OF_SOURCE && durationUs != C.TIME_UNSET && it >= durationUs)
+        if (it != C.TIME_UNSET && it != C.TIME_END_OF_SOURCE && durationUs != C.TIME_UNSET &&
+            offsetUs >= durationUs && it >= durationUs)
             C.TIME_END_OF_SOURCE else it
     }
     override fun getBufferedPositionUs() = boundedPosition(child.bufferedPositionUs)
