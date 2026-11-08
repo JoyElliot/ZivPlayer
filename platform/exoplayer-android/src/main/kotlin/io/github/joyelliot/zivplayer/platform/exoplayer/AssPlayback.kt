@@ -20,6 +20,8 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ForwardingExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
@@ -47,6 +49,7 @@ internal class AssPlaybackRenderers(private val delegate: RenderersFactory, priv
 
 /** Preserve Media3 factory configuration and URI-based extractor ordering. */
 internal class AssPlaybackExtractors(private val handler: AssHandler,
+    private val onVideoFormat: (Format) -> Unit = {},
     private val delegate: DefaultExtractorsFactory = DefaultExtractorsFactory()) : ExtractorsFactory by delegate {
     private var parser: SubtitleParser.Factory = AssSubtitleParserFactory(handler)
     override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): ExtractorsFactory {
@@ -58,7 +61,9 @@ internal class AssPlaybackExtractors(private val handler: AssHandler,
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
         wrap(delegate.createExtractors(uri, responseHeaders))
     private fun wrap(extractors: Array<Extractor>): Array<Extractor> = extractors.map {
-        if (it is MatroskaExtractor) AssMatroskaExtractor(parser, handler) else it
+        if (it is MatroskaExtractor) object : ForwardingExtractor(AssMatroskaExtractor(parser, handler)) {
+            override fun init(output: ExtractorOutput) = super.init(EarlyVideoFormatOutput(output, onVideoFormat))
+        } else it
     }.toTypedArray()
 }
 

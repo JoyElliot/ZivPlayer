@@ -65,6 +65,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         var pendingSeek: BackendSeekRequest? = null
         var completedSeek: SeekGeneration? = null
         var tracks = TrackSnapshot.EMPTY
+        var realTracksSeen = false
+        var provisionalVideoSent = false
         var trackMap: Map<TrackId, ExoTrack> = emptyMap()
         var appliedChoices: Map<TrackKind, TrackId?> = emptyMap()
         var buffering: Boolean? = null
@@ -250,12 +252,14 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         pendingSeek: BackendSeekRequest? = null, completedSeek: SeekGeneration? = null) {
         val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
         ass.renderCallback = { it?.setFontScale(this.options.subtitleScalePercent / 100f) }
-        val renderers = DelayRenderersFactory(context, options.audioDelayMs).setEnableDecoderFallback(options.decoderFallback)
-            .setMediaCodecSelector { mimeType, secure, tunneled ->
-                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneled).filter {
-                    options.decoder != DecoderMode.SOFTWARE || it.softwareOnly
-                }
+        val decoderMode = options.decoder
+        val codecSelector = MediaCodecSelector { mimeType, secure, tunneled ->
+            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneled).filter {
+                decoderMode != DecoderMode.SOFTWARE || it.softwareOnly
             }
+        }
+        val renderers = DelayRenderersFactory(context, options.audioDelayMs).setEnableDecoderFallback(options.decoderFallback)
+            .setMediaCodecSelector(codecSelector)
         val loadControl = playbackLoadControlBuilder(options).build()
         val player = ExoPlayer.Builder(context, AssPlaybackRenderers(renderers, ass, options.subtitleDelayMs * 1000L)).setLooper(Looper.getMainLooper())
             .setLoadControl(loadControl).build()
@@ -314,7 +318,11 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
                         .setId(externalId(index)).setLabel(source.title)
                         .setMimeType(subtitleMimeType(source.locator, source.title)).build()
                 }).build()
-            player.setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs, ass) { !state.assRetired }, positionMs)
+            player.setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs, ass,
+                onVideoFormat = { format -> scope.launch(Dispatchers.Default) {
+                    if (canPublishEarlyVideoGeometry(context, format, codecSelector)) withContext(dispatcher) { publishVideoGeometry(state, format) }
+                } },
+                assIsActive = { !state.assRetired }), positionMs)
             player.playWhenReady = play
             player.prepare()
             state.ticker = scope.launch {
@@ -358,10 +366,12 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private fun observe(state: Active) {
         val player = state.player
         if (player.currentMediaItem?.mediaId != "ziv:${state.request.generation.value}") return
-        val (tracks, map) = player.currentTracks.toBackendTracks(subtitles.indices.map(::externalId).toSet())
+        val rawTracks = player.currentTracks
+        val (tracks, map) = rawTracks.toBackendTracks(subtitles.indices.map(::externalId).toSet())
+        state.realTracksSeen = state.realTracksSeen || rawTracks.groups.isNotEmpty() || player.playbackState == Player.STATE_READY
         state.trackMap = map
         applyChoices(state)
-        if (tracks != state.tracks) {
+        if (state.realTracksSeen && tracks != state.tracks) {
             state.tracks = tracks
             // Container geometry is available before decoder readiness. Let the UI attach its
             // video output and start opening while the first frame is still being prepared.
@@ -389,6 +399,19 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             if (player.isPlaying) emit(BackendEvent.PlaybackStarted(state.request.generation))
             else if (!player.playWhenReady) emit(BackendEvent.PlaybackPaused(state.request.generation))
         }
+    }
+
+    private fun publishVideoGeometry(state: Active, format: androidx.media3.common.Format) {
+        if (!isCurrent(state) || state.prepared || state.realTracksSeen || state.provisionalVideoSent ||
+            state.player.currentMediaItem?.mediaId != "ziv:${state.request.generation.value}") return
+        state.provisionalVideoSent = true
+        state.tracks = TrackSnapshot.of(listOf(TrackDescriptor(TrackId("video:0"), TrackKind.VIDEO,
+            width = format.width, height = format.height,
+            pixelWidthHeightRatio = format.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0 } ?: 1f,
+            rotationDegrees = ((format.rotationDegrees % 360) + 360) % 360)), emptyMap())
+        // Geometry is enough to open the video viewport. Selection and capabilities still
+        // belong to Exo's complete tracks/Prepared event, including unsupported-track fallback.
+        emit(BackendEvent.TracksChanged(state.request.generation, state.tracks))
     }
 
     private fun applyChoices(state: Active) {
