@@ -60,6 +60,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private val choices = mutableMapOf<TrackKind, TrackId?>()
 
     private class Active(val request: BackendLoadRequest, val player: ExoPlayer, val ass: AssHandler, var prepared: Boolean) {
+        val assSelection = AssTrackSelection(ass)
         var failed = false
         var pendingSeek: BackendSeekRequest? = null
         var completedSeek: SeekGeneration? = null
@@ -284,7 +285,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             player.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (isCurrent(state)) {
-                        synchronized(ass) { ass.onTracksChanged(assTracks(tracks, options.subtitleDelayMs != 0 && subtitles.isNotEmpty())) }
+                        state.assSelection.update(assTracks(tracks, options.subtitleDelayMs != 0 && subtitles.isNotEmpty()))
                         updateAssOutput(state)
                         redrawAss(state)
                     }

@@ -22,6 +22,26 @@ class AssPipelineDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    @Test fun switchingToAnUnloadedAssTrackClearsThePreviousLanguage() {
+        val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
+        val selection = AssTrackSelection(ass)
+        fun format(id: String) = androidx.media3.common.Format.Builder().setId(id).setSampleMimeType("text/x-ssa").build()
+        fun selected(id: String) = Tracks(listOf(Tracks.Group(androidx.media3.common.TrackGroup(format("0:$id")),
+            false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true))))
+        try {
+            ass.setVideoSize(640, 360); ass.onSurfaceSizeChanged(640, 360)
+            val first = ass.createTrack(format("a"))
+            selection.update(selected("a"))
+            assertSame(first, ass.track)
+            selection.update(selected("b"))
+            assertNull("The old language must disappear before the lazy replacement loads", ass.track)
+            val second = ass.createTrack(format("b"))
+            assertSame(second, ass.track)
+            selection.update(selected("a"))
+            assertSame(first, ass.track)
+        } finally { ass.release() }
+    }
+
     @Test fun bilingualMarginsAndAnimationRemainDistinct() {
         val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
         try {

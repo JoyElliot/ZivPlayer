@@ -104,3 +104,18 @@ internal fun assTracks(tracks: Tracks, nestedTextMerge: Boolean): Tracks {
             }))
     })
 }
+
+/** The upstream handler retains its old track while a newly selected lazy ASS is absent. */
+internal class AssTrackSelection(private val handler: AssHandler) {
+    private var selectedId: String? = null
+    fun update(tracks: Tracks) = synchronized(handler) {
+        val selected = tracks.groups.firstNotNullOfOrNull { group ->
+            (0 until group.length).firstOrNull { index -> group.isTrackSelected(index) &&
+                group.getTrackFormat(index).let { it.sampleMimeType == MimeTypes.TEXT_SSA || it.codecs == MimeTypes.TEXT_SSA }
+            }?.let(group::getTrackFormat)
+        }?.id
+        if (selected != selectedId && handler.track != null) handler.onTracksChanged(Tracks.EMPTY)
+        selectedId = selected
+        handler.onTracksChanged(tracks)
+    }
+}
