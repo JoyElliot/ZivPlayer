@@ -20,6 +20,9 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.type.AssRenderType
+import java.io.File
 import io.github.joyelliot.zivplayer.core.model.*
 import io.github.joyelliot.zivplayer.core.player.*
 import io.github.joyelliot.zivplayer.core.player.runtime.*
@@ -43,6 +46,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private var closed = false
     private var broken = false
     private var options = PlaybackOptions()
+    private var resourcePaths = PlaybackResourcePaths()
     private var volume = VolumePercent.FULL
     private var muted = false
     private var rate = PlaybackRatePermille.NORMAL
@@ -55,7 +59,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private val subtitles = mutableListOf<SubtitleSource>()
     private val choices = mutableMapOf<TrackKind, TrackId?>()
 
-    private class Active(val request: BackendLoadRequest, val player: ExoPlayer, var prepared: Boolean) {
+    private class Active(val request: BackendLoadRequest, val player: ExoPlayer, val ass: AssHandler, var prepared: Boolean) {
         var failed = false
         var pendingSeek: BackendSeekRequest? = null
         var completedSeek: SeekGeneration? = null
@@ -66,6 +70,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         var playing: Boolean? = null
         var ended = false
         var ticker: Job? = null
+        var fonts: Job? = null
+        @Volatile var assRetired = false
+        var lastPositionUpdateMs = 0L
     }
 
     override suspend fun load(request: BackendLoadRequest) = withContext(dispatcher) {
@@ -190,6 +197,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             this@ExoPlayerBackend.options.audioDelayMs != options.audioDelayMs ||
             this@ExoPlayerBackend.options.subtitleDelayMs != options.subtitleDelayMs
         this@ExoPlayerBackend.options = options
+        this@ExoPlayerBackend.resourcePaths = resources
         if (rebuild) active?.let(::restartCurrent) else active?.let(::applyRuntimeOptions)
         unsupportedSettings(options)
     }
@@ -237,6 +245,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
 
     private fun install(request: BackendLoadRequest, positionMs: Long, play: Boolean, prepared: Boolean = false,
         pendingSeek: BackendSeekRequest? = null, completedSeek: SeekGeneration? = null) {
+        val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
+        ass.renderCallback = { it?.setFontScale(this.options.subtitleScalePercent / 100f) }
         val renderers = DelayRenderersFactory(context, options.audioDelayMs).setEnableDecoderFallback(options.decoderFallback)
             .setMediaCodecSelector { mimeType, secure, tunneled ->
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneled).filter {
@@ -244,9 +254,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
                 }
             }
         val loadControl = playbackLoadControlBuilder(options).build()
-        val player = ExoPlayer.Builder(context, renderers).setLooper(Looper.getMainLooper())
+        val player = ExoPlayer.Builder(context, AssPlaybackRenderers(renderers, ass, options.subtitleDelayMs * 1000L)).setLooper(Looper.getMainLooper())
             .setLoadControl(loadControl).build()
-        val state = Active(request, player, prepared).also {
+        val state = Active(request, player, ass, prepared).also {
             it.pendingSeek = pendingSeek; it.completedSeek = completedSeek
         }
         active = state
@@ -272,6 +282,16 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
                 }
             })
             player.addListener(object : Player.Listener {
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    if (isCurrent(state)) {
+                        synchronized(ass) { ass.onTracksChanged(assTracks(tracks, options.subtitleDelayMs != 0 && subtitles.isNotEmpty())) }
+                        updateAssOutput(state)
+                        redrawAss(state)
+                    }
+                }
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    if (isCurrent(state)) ass.onVideoSizeChanged(videoSize)
+                }
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (isCurrent(state)) observe(state)
                 }
@@ -290,13 +310,21 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
                         .setId(externalId(index)).setLabel(source.title)
                         .setMimeType(subtitleMimeType(source.locator, source.title)).build()
                 }).build()
-            player.setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs), positionMs)
+            player.setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs, ass) { !state.assRetired }, positionMs)
             player.playWhenReady = play
             player.prepare()
             state.ticker = scope.launch {
                 while (isCurrent(state)) {
-                    delay(250)
-                    if (isCurrent(state) && state.prepared && state.pendingSeek == null && !state.ended) publishPosition(state)
+                    delay(if (synchronized(ass) { ass.track != null }) 100 else 250)
+                    if (isCurrent(state)) updateAssOutput(state)
+                    // Text extraction and GL view creation can finish after a paused renderer's
+                    // last tick. Replay that time; libass skips unchanged frames internally.
+                    if (isCurrent(state) && !state.player.isPlaying) redrawAss(state)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (isCurrent(state) && state.prepared && state.pendingSeek == null && !state.ended && now - state.lastPositionUpdateMs >= 250) {
+                        state.lastPositionUpdateMs = now
+                        publishPosition(state)
+                    }
                 }
             }
         } catch (failure: Throwable) {
@@ -344,6 +372,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             publishPosition(state)
             emit(BackendEvent.Ended(state.request.generation))
             mutableCaptions.value = PlaybackCaptions(state.request.item.id)
+            AssSubtitleOutput.clear(state)
         } else if (state.playing != player.isPlaying) {
             state.playing = player.isPlaying
             if (player.isPlaying) emit(BackendEvent.PlaybackStarted(state.request.generation))
@@ -365,6 +394,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     }
 
     private fun applyRuntimeOptions(state: Active) {
+        state.ass.render?.setFontScale(options.subtitleScalePercent / 100f)
         state.player.setVideoChangeFrameRateStrategy(if (options.matchFrameRate)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         state.player.skipSilenceEnabled = options.skipSilence && options.audioDelayMs == 0
@@ -400,12 +430,43 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         active = null
         mutableCaptions.value = PlaybackCaptions()
         previous?.ticker?.cancel()
-        previous?.player?.release()
+        previous?.fonts?.cancel()
+        if (previous != null) {
+            AssSubtitleOutput.clear(previous)
+            try { previous.player.release() } finally {
+                synchronized(previous.ass) { previous.assRetired = true; previous.ass.release() }
+            }
+        }
+    }
+
+    private fun redrawAss(state: Active) {
+        if (state.ended || synchronized(state.ass) { state.ass.track == null }) return
+        val timeUs = state.player.currentPosition.coerceAtLeast(0) * 1000 - options.subtitleDelayMs * 1000L
+        state.ass.videoTime = timeUs
+        state.ass.videoTimeCallback?.invoke(timeUs)
+    }
+
+    private fun updateAssOutput(state: Active) {
+        if (!state.ended && synchronized(state.ass) { state.ass.track != null }) {
+            AssSubtitleOutput.state.value = AssSubtitleOutput.State(state, state.ass)
+            if (state.fonts == null) state.fonts = scope.launch {
+                val files = withContext(Dispatchers.IO) {
+                    resourcePaths.subtitleFontsDirectory?.let(::File)?.listFiles().orEmpty()
+                        .filter { it.isFile && it.length() in 1..(32L * 1024 * 1024) }
+                }
+                for (file in files) {
+                    val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() } ?: continue
+                    if (!isCurrent(state)) break
+                    state.ass.addFont(file.name, bytes)
+                }
+            }
+        } else AssSubtitleOutput.clear(state)
     }
 
     private fun fail(state: Active, error: PlaybackException) {
         state.failed = true
         state.ticker?.cancel()
+        AssSubtitleOutput.clear(state)
         mutableCaptions.value = PlaybackCaptions()
         // 原异常可能包含 URI；只发布播放器自己的消息和数字错误码。
         emit(BackendEvent.Failure(state.request.generation, PlayerError(PlayerErrorKind.SOURCE_UNAVAILABLE,

@@ -33,6 +33,7 @@ import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.SubtitleColor
 import io.github.joyelliot.zivplayer.core.model.VideoFit
 import io.github.joyelliot.zivplayer.platform.playback.VideoSurfaceRequests
+import io.github.joyelliot.zivplayer.platform.exoplayer.createAssSubtitleOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -75,6 +76,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
     val textureView = TextureView(context)
     val surfaceView = SurfaceView(context)
     private val subtitleView = SubtitleView(context)
+    private val assView = createAssSubtitleOverlay(context)
     private var controller: MediaController? = null
     private var textureSurface: Surface? = null
     private var attachedSurface: Surface? = null
@@ -105,6 +107,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
         addView(surfaceView)
         addView(textureView)
         addView(subtitleView)
+        addView(assView)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { holderReady = true; selectOutput() }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { selectOutput() }
@@ -208,11 +211,10 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
         subtitleView.setStyle(CaptionStyleCompat(color, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
             if (options.subtitleBorderSize == 0) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
             android.graphics.Color.BLACK, font))
-        subtitleView.setCues(cues.map { cue ->
-            if (options.subtitlePositionPercent == 100 && !options.overrideStyledSubtitles) cue
-            else cue.buildUpon().setLine((options.subtitlePositionPercent / 100f * .92f).coerceAtLeast(.08f), Cue.LINE_TYPE_FRACTION)
-                .setLineAnchor(Cue.ANCHOR_TYPE_END).build()
-        })
+        // Move the default baseline without collapsing distinct authored cue positions.
+        // ASS layout, collisions and effects are owned by the separate libass layer.
+        subtitleView.setBottomPaddingFraction(1f - (options.subtitlePositionPercent / 100f * .92f).coerceAtLeast(.08f))
+        subtitleView.setCues(cues)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -227,7 +229,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
         }
         val childWidth = if (videoFit == VideoFit.STRETCH || matchWidth) width else (height * videoAspectRatio).roundToInt()
         val childHeight = if (videoFit == VideoFit.STRETCH || !matchWidth) height else (width / videoAspectRatio).roundToInt()
-        for (child in listOf(surfaceView, textureView, subtitleView)) child.measure(
+        for (child in listOf(surfaceView, textureView, subtitleView, assView)) child.measure(
             MeasureSpec.makeMeasureSpec(childWidth.coerceAtLeast(1), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(childHeight.coerceAtLeast(1), MeasureSpec.EXACTLY))
     }
@@ -235,7 +237,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val childLeft = (width - textureView.measuredWidth) / 2
         val childTop = (height - textureView.measuredHeight) / 2
-        for (child in listOf(surfaceView, textureView, subtitleView)) child.layout(childLeft, childTop,
+        for (child in listOf(surfaceView, textureView, subtitleView, assView)) child.layout(childLeft, childTop,
             childLeft + textureView.measuredWidth, childTop + textureView.measuredHeight)
     }
 }

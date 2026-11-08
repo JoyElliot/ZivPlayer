@@ -14,27 +14,35 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.*
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.datasource.DefaultDataSource
+import io.github.peerless2012.ass.media.AssHandler
 
-internal fun playbackMediaSource(context: Context, item: MediaItem, subtitleDelayMs: Int): MediaSource {
+internal fun playbackMediaSource(context: Context, item: MediaItem, subtitleDelayMs: Int, ass: AssHandler? = null,
+    assIsActive: () -> Boolean = { true }): MediaSource {
     val factory = DefaultMediaSourceFactory(context)
-    if (subtitleDelayMs == 0) return sourceWithExternalSubtitles(context, item)
+    if (subtitleDelayMs == 0) return sourceWithExternalSubtitles(context, item, ass = ass, assIsActive = assIsActive)
     // 字幕独立寻址才能提前读取；只增加一个解封装源，不增加视频解码器。
     val av = FilteringMediaSource(factory.createMediaSource(item.buildUpon()
         .setSubtitleConfigurations(emptyList()).build()), setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO,
         C.TRACK_TYPE_METADATA, C.TRACK_TYPE_CAMERA_MOTION, C.TRACK_TYPE_IMAGE))
-    val text = FilteringMediaSource(sourceWithExternalSubtitles(context, item, loadOnlySelectedTracks = true), C.TRACK_TYPE_TEXT)
+    val text = FilteringMediaSource(sourceWithExternalSubtitles(context, item, loadOnlySelectedTracks = true, ass = ass,
+        assIsActive = assIsActive), C.TRACK_TYPE_TEXT)
     // 在 PEEK 阶段裁掉片尾以后的字幕，让 TextRenderer 及时读到 EOS。
     return MergingMediaSource(false, true, av, SubtitleOffsetMediaSource(text, subtitleDelayMs * 1000L))
 }
 
 private fun sourceWithExternalSubtitles(context: Context, item: MediaItem,
-    loadOnlySelectedTracks: Boolean = false): MediaSource {
+    loadOnlySelectedTracks: Boolean = false, ass: AssHandler? = null, assIsActive: () -> Boolean = { true }): MediaSource {
     val subtitles = item.localConfiguration?.subtitleConfigurations.orEmpty().mapIndexed { index, subtitle ->
         if (subtitle.id != null) subtitle else subtitle.buildUpon().setId("zivplayer:sidecar:$index").build()
     }
-    val factory = DefaultMediaSourceFactory(context).setLoadOnlySelectedTracks(loadOnlySelectedTracks)
+    val factory = (if (ass == null) DefaultMediaSourceFactory(context)
+        else DefaultMediaSourceFactory(DefaultDataSource.Factory(context), AssPlaybackExtractors(ass)))
+        .setLoadOnlySelectedTracks(loadOnlySelectedTracks)
+    val externalIds = subtitles.mapNotNull { it.id }.toSet()
+    if (ass != null) factory.setSubtitleParserFactory(SidecarSubtitleParserFactory(externalIds, AssPlaybackParsers(ass, externalIds, assIsActive)))
     if (subtitles.isEmpty()) return factory.createMediaSource(item)
-    factory.setSubtitleParserFactory(SidecarSubtitleParserFactory(subtitles.mapNotNull { it.id }.toSet()))
+    if (ass == null) factory.setSubtitleParserFactory(SidecarSubtitleParserFactory(externalIds))
     return factory.createMediaSource(item.buildUpon().setSubtitleConfigurations(subtitles).build())
 }
 
