@@ -167,6 +167,7 @@ class PlaybackService : MediaSessionService() {
                     .add(SessionCommand(PlaybackDiagnosticsContract.ACTION_READ, Bundle.EMPTY))
                     .add(SessionCommand(TemporarySpeedContract.ACTION, Bundle.EMPTY))
                     .add(SessionCommand(ScrubSeekContract.ACTION, Bundle.EMPTY))
+                    .add(SessionCommand(PlaybackStartContract.ACTION, Bundle.EMPTY))
             }
             // Media3 1.11's deprecated default callback returns an empty command set.
             // This is the connection's static ceiling; the player's current capabilities
@@ -198,11 +199,17 @@ class PlaybackService : MediaSessionService() {
                 customCommand.customAction != VideoSurfaceRequestContract.ACTION_RESIZE &&
                 customCommand.customAction != TemporarySpeedContract.ACTION &&
                 customCommand.customAction != ScrubSeekContract.ACTION &&
+                customCommand.customAction != PlaybackStartContract.ACTION &&
                 customCommand.customAction != PlaybackDiagnosticsContract.ACTION_READ) {
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
             if (controller.uid != Process.myUid()) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            if (customCommand.customAction == PlaybackStartContract.ACTION) {
+                val owned = player ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+                return commandReply(owned.startPlaybackRequest(args.getString(PlaybackStartContract.MEDIA_ID),
+                    args.getString(PlaybackStartContract.TOKEN), args.getLong(PlaybackStartContract.SEQUENCE, -1)))
             }
             if (customCommand.customAction == ScrubSeekContract.ACTION) {
                 val owned = player ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))

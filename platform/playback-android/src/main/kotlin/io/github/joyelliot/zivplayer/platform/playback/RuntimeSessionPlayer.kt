@@ -175,6 +175,8 @@ internal class RuntimeSessionPlayer(
     private var pendingQueueOperations = 0
     private var queueReplacementGeneration = 0L
     private var playIntentGeneration = 0L
+    private data class RequestPlayIntent(val sequence: Long, val generation: Long, val item: QueueItemId)
+    private var requestPlayIntent: RequestPlayIntent? = null
     @Volatile private var pendingAutomaticCompletion: Pair<QueueItemId, Long>? = null
     private val audioFocusPolicy = PlaybackAudioFocusPolicy()
     private val audioFocus = AndroidPlaybackAudioFocus(context, applicationLooper, ::onAudioFocusChanged)
@@ -282,13 +284,17 @@ internal class RuntimeSessionPlayer(
         val snapshot = snapshot
         val projection = snapshot.toMedia3Projection()
         val volume = snapshot.volume.value / PERCENT_DIVISOR
+        val awaitingRequestPlay = requestPlayIntent?.let {
+            it.sequence == PlaybackRequestSequencer.current() && it.generation == playIntentGeneration &&
+                it.item == snapshot.queue.currentItem?.id && snapshot.error == null
+        } == true
         val builder = State.Builder()
             .setAvailableCommands(snapshot.availableMedia3Commands())
             .setPlayWhenReady(
-                snapshot.playWhenReady,
+                snapshot.playWhenReady || awaitingRequestPlay,
                 playWhenReadyChangeReason,
             )
-            .setPlaybackState(projection.playbackState)
+            .setPlaybackState(if (awaitingRequestPlay && !snapshot.playWhenReady) Player.STATE_BUFFERING else projection.playbackState)
             .setIsLoading(projection.isLoading)
             .setRepeatMode(snapshot.repeatMode.toMedia3RepeatMode())
             .setPlaybackParameters(
@@ -366,19 +372,9 @@ internal class RuntimeSessionPlayer(
                     playItem != engine.session.snapshot.value.queue.currentItem?.id)) return@launchFuture
             playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             if (playWhenReady) {
-                try {
-                    if (pendingDefaultRate == engine.session.snapshot.value.queue.currentItem?.id) {
-                        dispatchOrThrow(PlayerCommand.SetPlaybackRate(preferences.defaultPlaybackRate))
-                        pendingDefaultRate = null
-                    }
-                    check(audioFocusPolicy.requestPlay {
-                        ensurePlaybackForeground()
-                        audioFocus.request()
-                    }) { "Audio focus is unavailable. Playback remains paused." }
-                    dispatchOrThrow(PlayerCommand.Play)
-                } catch (failure: Throwable) {
-                    releaseAudioFocus()
-                    throw failure
+                startPreparedPlayback {
+                    intent == playIntentGeneration && playSequence == PlaybackRequestSequencer.current() &&
+                        playSequence == lastServiceOwnedSequence && playItem == engine.session.snapshot.value.queue.currentItem?.id
                 }
             } else {
                 restoreTemporaryRate()
@@ -387,6 +383,72 @@ internal class RuntimeSessionPlayer(
             if (!playWhenReady) {
                 progressRecorder.flushPause(engineEpoch, engine.session.snapshot.value)
             }
+        }
+    }
+
+    internal fun startPlaybackRequest(mediaId: String?, token: String?, sequence: Long): ListenableFuture<*> {
+        if (mediaId.isNullOrBlank() || token.isNullOrBlank() || sequence <= 0) {
+            return failedFuture("Invalid playback request.")
+        }
+        var intent: RequestPlayIntent? = null
+        fun matchesRequest(): Boolean {
+            val item = activeMediaItem ?: return false
+            val extras = item.mediaMetadata.extras
+            return item.mediaId == mediaId && extras?.getString(PlaybackRequestMetadata.TOKEN_EXTRA) == token &&
+                extras.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) == sequence
+        }
+        fun isCurrent(): Boolean = intent?.let {
+            it.generation == playIntentGeneration && sequence == PlaybackRequestSequencer.current() &&
+                sequence == lastServiceOwnedSequence && it.item == engine.session.snapshot.value.queue.currentItem?.id &&
+                matchesRequest()
+        } == true
+        // A public Player.play() future blocks ALL SimpleBasePlayer invalidations while
+        // waiting for prepare/track restoration, including early video geometry. This
+        // command has its own acknowledgement, leaving those state updates observable.
+        val future = launchFuture(waitTimeoutMs = 20_000L, beforeOperation = {
+            withTimeout(20_000L) {
+                while (sequence == PlaybackRequestSequencer.current()) {
+                    queueOperationGate.withLock { }
+                    if (!setMediaRequestFence.hasPendingRequest() && matchesRequest()) break
+                    delay(20L)
+                }
+            }
+            if (sequence == PlaybackRequestSequencer.current() && sequence == lastServiceOwnedSequence && matchesRequest()) {
+                val item = checkNotNull(engine.session.snapshot.value.queue.currentItem).id
+                intent = RequestPlayIntent(sequence, ++playIntentGeneration, item)
+                requestPlayIntent = intent
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+                invalidateState()
+                awaitMediaPreparation(item, sequence)
+                if (isCurrent()) pendingTrackRestore?.takeIf { it.itemId == item }?.let { awaitInitialTrackRestore(it) }
+            }
+        }) {
+            if (isCurrent()) startPreparedPlayback(::isCurrent)
+        }
+        future.addListener({
+            if (requestPlayIntent === intent) {
+                requestPlayIntent = null
+                invalidateState()
+            }
+        }, com.google.common.util.concurrent.MoreExecutors.directExecutor())
+        return future
+    }
+
+    private suspend fun startPreparedPlayback(isCurrent: () -> Boolean) {
+        try {
+            if (pendingDefaultRate == engine.session.snapshot.value.queue.currentItem?.id) {
+                dispatchOrThrow(PlayerCommand.SetPlaybackRate(preferences.defaultPlaybackRate))
+                pendingDefaultRate = null
+            }
+            if (!isCurrent()) return
+            check(audioFocusPolicy.requestPlay {
+                ensurePlaybackForeground()
+                audioFocus.request()
+            }) { "Audio focus is unavailable. Playback remains paused." }
+            dispatchOrThrow(PlayerCommand.Play)
+        } catch (failure: Throwable) {
+            releaseAudioFocus()
+            throw failure
         }
     }
 
@@ -1359,6 +1421,7 @@ internal class RuntimeSessionPlayer(
 
     private fun launchFuture(
         allowAfterShutdown: Boolean = false,
+        waitTimeoutMs: Long? = null,
         beforeOperation: suspend () -> Unit = {},
         block: suspend () -> Unit,
     ): ListenableFuture<*> {
@@ -1367,22 +1430,27 @@ internal class RuntimeSessionPlayer(
         }
         val future = SettableFuture.create<Void>()
         val job = scope.launch {
+            var locked = false
             try {
-                if (!allowAfterShutdown) configurationReady.await()
-                beforeOperation()
-                operationGate.withLock {
-                    if (shutdownStarted.get() && !allowAfterShutdown) {
-                        throw PlaybackException(
-                            "The playback service is shutting down.",
-                            null,
-                            PlaybackException.ERROR_CODE_UNSPECIFIED,
-                        )
-                    }
-                    block()
+                suspend fun awaitOperation() {
+                    if (!allowAfterShutdown) configurationReady.await()
+                    beforeOperation()
+                    operationGate.lock()
+                    locked = true
                 }
+                // Bound all request preparation waits, including configuration and the
+                // operation mutex. Backend commands retain their core-owned deadlines.
+                if (waitTimeoutMs == null) awaitOperation() else withTimeout(waitTimeoutMs) { awaitOperation() }
+                if (shutdownStarted.get() && !allowAfterShutdown) {
+                    throw PlaybackException("The playback service is shutting down.", null,
+                        PlaybackException.ERROR_CODE_UNSPECIFIED)
+                }
+                block()
                 future.set(null)
             } catch (failure: Throwable) {
                 future.setException(failure)
+            } finally {
+                if (locked) operationGate.unlock()
             }
         }
         job.invokeOnCompletion { failure ->

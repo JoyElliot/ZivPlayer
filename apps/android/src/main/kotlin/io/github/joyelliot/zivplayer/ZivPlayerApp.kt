@@ -51,6 +51,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import io.github.joyelliot.zivplayer.designsystem.ZivTheme
 import io.github.joyelliot.zivplayer.designsystem.ZivAppearance
 import io.github.joyelliot.zivplayer.designsystem.*
@@ -76,6 +79,8 @@ import io.github.joyelliot.zivplayer.feature.player.PlayerUiState
 import io.github.joyelliot.zivplayer.feature.player.PlayerTrackKind
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
+import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
+import io.github.joyelliot.zivplayer.platform.playback.PlaybackStartContract
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -346,10 +351,13 @@ fun ZivPlayerApp(
             activeController.awaitCommand(Player.COMMAND_PREPARE)
             if (!isPlaybackPending(request.requestId)) return@LaunchedEffect
             activeController.prepare()
-            activeController.awaitCommand(Player.COMMAND_PLAY_PAUSE)
+            activeController.awaitPlaybackStart(document.mediaId.value, request.dispatchToken, request.requestId)
             if (!isPlaybackPending(request.requestId)) return@LaunchedEffect
-            activeController.play()
-            activeController.awaitPlaybackReady(request.dispatchToken)
+            if (PlaybackRequestSequencer.current() != request.requestId) {
+                onPlaybackConsumed(request.requestId)
+                return@LaunchedEffect
+            }
+            activeController.awaitPlaybackReady(request.dispatchToken, expectedSequence = request.requestId)
             if (!isPlaybackPending(request.requestId)) return@LaunchedEffect
             onPlaybackConsumed(request.requestId)
         } catch (failure: kotlinx.coroutines.CancellationException) {
@@ -681,10 +689,33 @@ private suspend fun MediaController.awaitCommandWithoutTimeout(command: Int) {
     }
 }
 
-private suspend fun MediaController.awaitPlaybackReady(dispatchToken: String) {
+private suspend fun MediaController.awaitPlaybackStart(mediaId: String, token: String, sequence: Long) {
+    if (!isConnected) throw PlaybackControllerDisconnectedException()
+    val future = sendCustomCommand(SessionCommand(PlaybackStartContract.ACTION, Bundle.EMPTY), Bundle().apply {
+        putString(PlaybackStartContract.MEDIA_ID, mediaId)
+        putString(PlaybackStartContract.TOKEN, token)
+        putLong(PlaybackStartContract.SEQUENCE, sequence)
+    })
+    // The service owns preparation deadlines. Cancelling this UI wait (for example on
+    // recreation) must not cancel a still-current request; explicit transport actions
+    // invalidate its shared sequence instead.
+    val result = suspendCancellableCoroutine<SessionResult> { continuation ->
+        future.addListener({
+            if (continuation.isActive) continuation.resumeWith(runCatching { future.get() })
+        }, com.google.common.util.concurrent.MoreExecutors.directExecutor())
+    }
+    if (!isConnected || result.resultCode == SessionError.ERROR_SESSION_DISCONNECTED) {
+        throw PlaybackControllerDisconnectedException()
+    }
+    check(result.resultCode == SessionResult.RESULT_SUCCESS) { "The playback request could not start." }
+}
+
+private suspend fun MediaController.awaitPlaybackReady(dispatchToken: String, expectedSequence: Long? = null) {
+    fun superseded() = expectedSequence != null && PlaybackRequestSequencer.current() != expectedSequence
     try {
         withTimeout(COMMAND_WAIT_TIMEOUT_MS) {
             while (true) {
+                if (superseded()) return@withTimeout
                 if (!isConnected) {
                     throw PlaybackControllerDisconnectedException()
                 }
@@ -699,12 +730,14 @@ private suspend fun MediaController.awaitPlaybackReady(dispatchToken: String) {
                         if (!completed && continuation.isActive) {
                             val error = playerError
                             val disconnected = !isConnected
+                            val obsolete = superseded()
                             val playbackReady = !disconnected && error == null &&
                                 isPlaybackReady(dispatchToken)
-                            if (disconnected || error != null || playbackReady) {
+                            if (obsolete || disconnected || error != null || playbackReady) {
                                 completed = true
                                 removeListenerOnApplicationLooper(listener)
                                 when {
+                                    obsolete -> continuation.resume(Unit)
                                     disconnected -> continuation.resumeWithException(
                                         PlaybackControllerDisconnectedException(),
                                     )
@@ -806,7 +839,7 @@ private fun MediaController.isPlaybackReady(dispatchToken: String): Boolean {
     val tokenMatches = currentMediaItem?.mediaMetadata?.extras
         ?.getString(PlaybackRequestMetadata.TOKEN_EXTRA) == dispatchToken
     return tokenMatches &&
-        (isPlaying || playbackState == Player.STATE_ENDED)
+        (playbackState == Player.STATE_ENDED || isPlaying)
 }
 
 private fun MediaController.isRequestInstalled(dispatchToken: String): Boolean =

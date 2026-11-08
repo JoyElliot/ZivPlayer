@@ -11,6 +11,14 @@ object PlaybackRequestMetadata {
     const val SEQUENCE_EXTRA = "io.github.joyelliot.zivplayer.extra.PLAYBACK_REQUEST_SEQUENCE"
 }
 
+/** Same-app autoplay acknowledgement, independent of SimpleBasePlayer's state barrier. */
+object PlaybackStartContract {
+    const val ACTION = "io.github.joyelliot.zivplayer.START_REQUEST"
+    const val MEDIA_ID = "media_id"
+    const val TOKEN = "request_token"
+    const val SEQUENCE = "request_sequence"
+}
+
 /** Same-app command; document grants remain platform-owned and are never persisted by core. */
 object SubtitleRequestContract {
     const val ACTION_ADD = "io.github.joyelliot.zivplayer.ADD_SUBTITLE"

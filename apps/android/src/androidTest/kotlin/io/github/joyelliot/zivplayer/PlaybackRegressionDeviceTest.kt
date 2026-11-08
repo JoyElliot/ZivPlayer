@@ -57,11 +57,15 @@ class PlaybackRegressionDeviceTest {
         val observations = mutableListOf<String>()
         var started = Long.MAX_VALUE
         var observedAudio = false
+        var observedVideoDuringLoading = false
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val observer = scope.launch {
             snapshotFlow { vm.playerState.value }.collect { state ->
                 if (started != Long.MAX_VALUE && state.sourceUri == source) {
                     observedAudio = observedAudio || state.isAudioOnly
+                    if (state.hasVideo && state.playbackStatus in setOf(
+                            io.github.joyelliot.zivplayer.feature.player.PlayerPlaybackStatus.LOADING,
+                            io.github.joyelliot.zivplayer.feature.player.PlayerPlaybackStatus.BUFFERING)) observedVideoDuringLoading = true
                     observations += "${SystemClock.elapsedRealtime() - started}ms status=${state.playbackStatus} video=${state.hasVideo} audioOnly=${state.isAudioOnly} geometry=${state.orientationAspectRatio}"
                 }
             }
@@ -76,6 +80,9 @@ class PlaybackRegressionDeviceTest {
             observations += "expandedControlsMs=${SystemClock.elapsedRealtime() - started}"
             activity.waitUntil(10_000) { onMain { vm.controller.value?.isPlaying == true } }
             onMain { assertFalse("A video must not temporarily be presented as audio", observedAudio) }
+            if (InstrumentationRegistry.getArguments().getString("requireEarlyVideo") == "true") {
+                onMain { org.junit.Assert.assertTrue("Container geometry must reach the UI before playback readiness", observedVideoDuringLoading) }
+            }
             capture("playback-regression-library.png")
         } finally {
             onMain { observer.cancel(); scope.cancel(); vm.pause() }
