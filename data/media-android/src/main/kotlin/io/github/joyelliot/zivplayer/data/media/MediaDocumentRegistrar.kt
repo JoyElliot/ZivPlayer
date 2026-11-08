@@ -118,7 +118,7 @@ internal class MediaDocumentRegistrationCoordinator(
         } catch (failure: CancellationException) { throw failure
         } catch (_: Exception) { emptySet() }
         val registrations = items.filter { it.sourceUri.value in granted }.map {
-            MediaRegistration(it.sourceUri, it.mimeType, MediaMetadata(title = it.title),
+            MediaRegistration(it.sourceUri, it.mimeType?.takeUnless(String::isBlank), MediaMetadata(title = it.title),
                 EpochMilliseconds(clock()), visibleInHistory = false)
         }
         val records = try {
@@ -129,7 +129,7 @@ internal class MediaDocumentRegistrationCoordinator(
             val record = records[item.sourceUri.value]
             if (record != null) OpenedMediaDocument(record.id, record.sourceUri.value, record.mimeType,
                 record.metadata, MediaDocumentPersistence.PERSISTED)
-            else sessionOnly(item.sourceUri.value, MediaDocumentDetails(item.mimeType, MediaMetadata(title = item.title)),
+            else sessionOnly(item.sourceUri.value, MediaDocumentDetails(item.mimeType?.takeUnless(String::isBlank), MediaMetadata(title = item.title)),
                 if (item.sourceUri.value in granted) MediaDocumentPersistence.SESSION_ONLY_HISTORY_WRITE_FAILED
                 else MediaDocumentPersistence.SESSION_ONLY_PERMISSION_UNAVAILABLE)
         }

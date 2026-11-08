@@ -22,6 +22,16 @@ import org.junit.Test
 
 class MediaDocumentRegistrationCoordinatorTest {
     @Test
+    fun `library accepts blank provider MIME for both durable and session queues`() = runBlocking {
+        for (grant in listOf(PersistedReadGrant.PREEXISTING, PersistedReadGrant.UNAVAILABLE)) {
+            val opened = coordinator(FakeRepository(), FakeDocumentAccess(grant))
+                .openLibrary(listOf(libraryItem(SOURCE_URI).copy(mimeType = " "))).single()
+            assertEquals(null, opened.mimeType)
+            assertEquals("Scanned.mkv", opened.metadata.title)
+        }
+    }
+
+    @Test
     fun `library batch reuses scanned metadata and a single grant snapshot`() = runBlocking {
         val repository = FakeRepository()
         val access = FakeDocumentAccess(PersistedReadGrant.PREEXISTING)
