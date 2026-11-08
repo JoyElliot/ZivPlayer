@@ -4,17 +4,38 @@
 package io.github.joyelliot.zivplayer.platform.exoplayer
 
 import android.content.Context
+import android.os.Handler
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 
 internal class DelayRenderersFactory(context: Context, private val audioDelayMs: Int) : DefaultRenderersFactory(context) {
+    override fun buildAudioRenderers(context: Context, extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean, audioSink: AudioSink,
+        eventHandler: Handler, eventListener: AudioRendererEventListener, out: ArrayList<Renderer>) {
+        super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector,
+            enableDecoderFallback, audioSink, eventHandler, eventListener, out)
+        val index = out.indexOfFirst { it.javaClass == MediaCodecAudioRenderer::class.java }
+        if (index < 0) return
+        out[index] = object : MediaCodecAudioRenderer(context, codecAdapterFactory, mediaCodecSelector,
+            enableDecoderFallback, eventHandler, eventListener, audioSink) {
+            override fun shouldReleaseCodecInsteadOfFlushing(): Boolean =
+                // This codec can stop producing PCM after a Matroska seek. Reinitialization
+                // replays codec setup; keep the configured sink and every other codec's policy.
+                codecInfo?.name == "c2.android.flac.decoder" || super.shouldReleaseCodecInsteadOfFlushing()
+        }
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean): AudioSink? {
         val sink = super.buildAudioSink(context, false, enableAudioOutputPlaybackParams) ?: return null
