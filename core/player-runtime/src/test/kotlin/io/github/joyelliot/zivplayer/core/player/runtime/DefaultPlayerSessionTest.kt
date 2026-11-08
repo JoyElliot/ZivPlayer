@@ -50,6 +50,31 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultPlayerSessionTest {
     @Test
+    fun trackDiscoveryBeforePreparedPublishesGeometryWithoutEnablingSeek() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        dispatch(session, PlayerCommand.SetQueue(items()))
+        val oldGeneration = backend.loads.last().generation
+        dispatch(session, PlayerCommand.SetQueue(items(), startIndex = 1))
+        val generation = backend.loads.last().generation
+        val tracks = TrackSnapshot.of(listOf(TrackDescriptor(TrackId("video:0"), TrackKind.VIDEO)), selected = emptyMap())
+        backend.emit(BackendEvent.TracksChanged(oldGeneration, tracks))
+        runCurrent()
+        assertEquals(TrackSnapshot.EMPTY, session.snapshot.value.tracks)
+        backend.emit(BackendEvent.TracksChanged(generation, tracks))
+        runCurrent()
+        assertEquals(tracks, session.snapshot.value.tracks)
+        assertEquals(PlayerStatus.LOADING, session.snapshot.value.status)
+        assertFalse(PlayerCapability.SEEK in session.snapshot.value.capabilities.available)
+        backend.emit(BackendEvent.Prepared(generation, Milliseconds(30_000), tracks, allCapabilities()))
+        runCurrent()
+        assertEquals(PlayerStatus.READY, session.snapshot.value.status)
+        assertTrue(PlayerCapability.SEEK in session.snapshot.value.capabilities.available)
+        close(session)
+    }
+
+    @Test
     fun seekThatReturnsWithoutCompletionTimesOutAndRejectsLateEvents() = runTest {
         val backend = FakeBackend()
         val session = newSession(backend)

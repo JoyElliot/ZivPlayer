@@ -46,7 +46,7 @@ internal fun MiniPlayerArtwork(state: PlayerUiState) {
                 modifier = artwork.testTag("mini_video_thumbnail"),
                 contentScale = ContentScale.Crop)
         } else {
-            ZivLibraryTile(if (state.hasVideo) ZivPlaybackIcon.PLAY else ZivPlaybackIcon.AUDIO,
+            ZivLibraryTile(if (state.isAudioOnly) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
                 artwork.testTag("mini_artwork_placeholder"), cornerRadius = 12.dp)
         }
     }

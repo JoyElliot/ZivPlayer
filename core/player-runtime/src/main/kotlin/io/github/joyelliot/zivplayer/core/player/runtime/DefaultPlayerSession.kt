@@ -701,7 +701,7 @@ class DefaultPlayerSession(
             is BackendEvent.Prepared -> handlePrepared(event)
             is BackendEvent.TracksChanged -> {
                 val current = mutableSnapshot.value
-                if (current.status != PlayerStatus.LOADING && current.tracks != event.tracks) {
+                if (current.tracks != event.tracks) {
                     publish(current.copy(tracks = event.tracks), StateChangeCause.BACKEND_EVENT)
                 }
             }

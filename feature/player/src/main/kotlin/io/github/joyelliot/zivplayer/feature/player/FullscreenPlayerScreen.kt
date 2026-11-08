@@ -116,7 +116,7 @@ fun FullscreenPlayerScreen(
             val controlsWidth = maxWidth - safeInsets.calculateLeftPadding(direction) - safeInsets.calculateRightPadding(direction) - 40.dp
             val compact = controlsWidth < 480.dp
             videoContent()
-            val audioReady = state.hasMedia && !state.hasVideo && state.playbackStatus in
+            val audioReady = state.hasMedia && state.isAudioOnly && state.playbackStatus in
                 listOf(PlayerPlaybackStatus.PLAYING, PlayerPlaybackStatus.PAUSED, PlayerPlaybackStatus.ENDED)
             if (audioReady) {
                 Column(

@@ -67,7 +67,7 @@ data class PlayerUiState(
     val canRenderVideo: Boolean = false,
     val hasVideo: Boolean = false,
     val videoAspectRatio: Float = 16f / 9f,
-    /** Null until the current prepared item's display dimensions are available. */
+    /** Null until the current item's display dimensions are discovered, even while buffering. */
     val orientationAspectRatio: Float? = null,
     val tracks: List<PlayerTrackUiItem> = emptyList(),
     val canSelectTracks: Boolean = false,
@@ -77,6 +77,10 @@ data class PlayerUiState(
 ) {
     val hasMedia: Boolean
         get() = mediaId != null
+
+    /** An undiscovered stream must not briefly appear as a music item. */
+    val isAudioOnly: Boolean
+        get() = !hasVideo && tracks.any { it.kind == PlayerTrackKind.AUDIO }
 
     val timelineProgress: Float
         get() {

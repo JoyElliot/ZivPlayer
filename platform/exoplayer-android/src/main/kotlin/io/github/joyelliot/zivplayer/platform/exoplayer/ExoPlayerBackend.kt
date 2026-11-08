@@ -324,7 +324,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         applyChoices(state)
         if (tracks != state.tracks) {
             state.tracks = tracks
-            if (state.prepared) emit(BackendEvent.TracksChanged(state.request.generation, tracks))
+            // Container geometry is available before decoder readiness. Let the UI attach its
+            // video output and start opening while the first frame is still being prepared.
+            emit(BackendEvent.TracksChanged(state.request.generation, tracks))
         }
         if (player.playbackState == Player.STATE_READY && !state.prepared) {
             state.prepared = true
