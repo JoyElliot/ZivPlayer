@@ -61,6 +61,7 @@ class DefaultPlayerSession(
     loadReadinessTimeoutMillis: Long = DEFAULT_LOAD_READINESS_TIMEOUT_MILLIS,
     /** A platform owner may prepare per-item resources before advancing the authoritative queue. */
     private val onAutomaticTransition: ((QueueItemId, Int) -> Unit)? = null,
+    seekCompletionTimeoutMillis: Long = DEFAULT_BACKEND_OPERATION_TIMEOUT_MILLIS,
 ) : PlayerSession {
     private val validatedEventBufferCapacity = eventBufferCapacity.also {
         require(it > 0) { "Event buffer capacity must be positive." }
@@ -70,6 +71,9 @@ class DefaultPlayerSession(
     }
     private val validatedLoadReadinessTimeoutMillis = loadReadinessTimeoutMillis.also {
         require(it > 0L) { "Load readiness timeout must be positive." }
+    }
+    private val validatedSeekCompletionTimeoutMillis = seekCompletionTimeoutMillis.also {
+        require(it > 0L) { "Seek completion timeout must be positive." }
     }
     private val lifecycleJob = SupervisorJob()
     private val scope = CoroutineScope(lifecycleJob + dispatcher + CoroutineName("ZivPlayerSession"))
@@ -110,6 +114,7 @@ class DefaultPlayerSession(
     private var backendEventsFailed = false
     private var backendResetRequired = false
     private var loadReadinessTimeoutJob: Job? = null
+    private var seekCompletionTimeoutJob: Job? = null
     private val externalSubtitles = mutableMapOf<QueueItemId, MutableList<SubtitleSource>>()
     private val trackChoices = mutableMapOf<QueueItemId, MutableMap<TrackKind, TrackId?>>()
 
@@ -185,6 +190,12 @@ class DefaultPlayerSession(
                     }
                     Message.BackendCollectorFailed -> handleBackendCollectorFailure()
                     is Message.LoadReadinessTimedOut -> handleLoadReadinessTimeout(message.generation)
+                    is Message.SeekTimedOut -> {
+                        if (!closing && inFlightSeek == message.request && activeGeneration == message.request.generation) {
+                            enterError(PlayerError(PlayerErrorKind.BACKEND_OPERATION_FAILED,
+                                "The playback backend could not finish the seek before the deadline.", ErrorRecovery.RESET))
+                        }
+                    }
                     Message.Shutdown -> {
                         handleShutdown()
                         break
@@ -832,6 +843,8 @@ class DefaultPlayerSession(
             return
         }
 
+        cancelSeekCompletionTimeout()
+
         val queued = queuedSeek
         // Even an identical timestamp must refine a keyframe preview on release.
         if (queued != null && (queued.position != event.position || queued.precision != pending.precision)) {
@@ -874,6 +887,11 @@ class DefaultPlayerSession(
         val error = callBackend("seek") { seekTo(request) }
         if (error != null) {
             inFlightSeek = null
+        } else {
+            seekCompletionTimeoutJob = scope.launch {
+                delay(validatedSeekCompletionTimeoutMillis)
+                mailbox.send(Message.SeekTimedOut(request))
+            }
         }
         return error
     }
@@ -1358,10 +1376,16 @@ class DefaultPlayerSession(
     }
 
     private fun resetSeekState() {
+        cancelSeekCompletionTimeout()
         inFlightSeek = null
         queuedSeek = null
         lastSeekPrecision = SeekPrecision.EXACT
         completedSeekGeneration = null
+    }
+
+    private fun cancelSeekCompletionTimeout() {
+        seekCompletionTimeoutJob?.cancel()
+        seekCompletionTimeoutJob = null
     }
 
     private fun nextSequence(): Long {
@@ -1380,6 +1404,8 @@ class DefaultPlayerSession(
         data object BackendCollectorFailed : Message
 
         data class LoadReadinessTimedOut(val generation: LoadGeneration) : Message
+
+        data class SeekTimedOut(val request: BackendSeekRequest) : Message
 
         data object Shutdown : Message
     }

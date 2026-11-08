@@ -50,6 +50,79 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultPlayerSessionTest {
     @Test
+    fun seekThatReturnsWithoutCompletionTimesOutAndRejectsLateEvents() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        dispatch(session, PlayerCommand.SetQueue(items(), playWhenReady = true))
+        val generation = backend.loads.single().generation
+        backend.emit(BackendEvent.Prepared(generation, Milliseconds(30_000), capabilities = allCapabilities()))
+        runCurrent()
+        dispatch(session, PlayerCommand.SeekTo(Milliseconds(5_000)))
+        backend.emit(BackendEvent.BufferingChanged(generation, true))
+        runCurrent()
+        dispatch(session, PlayerCommand.SeekTo(Milliseconds(8_000)))
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(PlayerStatus.ERROR, session.snapshot.value.status)
+        assertEquals(ErrorRecovery.RESET, session.snapshot.value.error?.recovery)
+        assertEquals(1, backend.seekRequests.size)
+        val failed = session.snapshot.value
+        backend.emit(BackendEvent.SeekCompleted(generation, backend.seekRequests.single().seekGeneration, Milliseconds(5_000)))
+        backend.emit(BackendEvent.BufferingChanged(generation, false))
+        runCurrent()
+        assertEquals(failed, session.snapshot.value)
+        close(session)
+    }
+
+    @Test
+    fun eachCoalescedSeekGetsItsOwnDeadlineAndCompletionCancelsIt() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        dispatch(session, PlayerCommand.SetQueue(items()))
+        val generation = backend.loads.single().generation
+        backend.emit(BackendEvent.Prepared(generation, Milliseconds(30_000), capabilities = allCapabilities()))
+        runCurrent()
+        dispatch(session, PlayerCommand.SeekTo(Milliseconds(5_000)))
+        advanceTimeBy(9_000)
+        dispatch(session, PlayerCommand.SeekTo(Milliseconds(8_000)))
+        val first = backend.seekRequests.single()
+        backend.emit(BackendEvent.SeekCompleted(generation, first.seekGeneration, first.position))
+        runCurrent()
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertEquals(PlayerStatus.READY, session.snapshot.value.status)
+        val second = backend.seekRequests.last()
+        backend.emit(BackendEvent.SeekCompleted(generation, second.seekGeneration, second.position))
+        runCurrent()
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertEquals(PlayerStatus.READY, session.snapshot.value.status)
+        assertEquals(Milliseconds(8_000), session.snapshot.value.timeline.position)
+        close(session)
+    }
+
+    @Test
+    fun replacingMediaCancelsOldSeekDeadline() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        dispatch(session, PlayerCommand.SetQueue(items()))
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(30_000), capabilities = allCapabilities()))
+        runCurrent()
+        dispatch(session, PlayerCommand.SeekTo(Milliseconds(5_000)))
+        dispatch(session, PlayerCommand.SetQueue(items(), startIndex = 1))
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(30_000), capabilities = allCapabilities()))
+        runCurrent()
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(PlayerStatus.READY, session.snapshot.value.status)
+        assertEquals(QueueItemId("two"), session.snapshot.value.queue.currentItem?.id)
+        close(session)
+    }
+
+    @Test
     fun editingSurroundingQueueKeepsCurrentLoadTracksAndPlaybackIntent() = runTest {
         val backend = FakeBackend()
         val session = newSession(backend)
