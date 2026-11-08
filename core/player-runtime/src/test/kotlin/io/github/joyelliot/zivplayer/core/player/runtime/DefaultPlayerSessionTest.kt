@@ -92,6 +92,7 @@ class DefaultPlayerSessionTest {
         assertEquals(PlayerStatus.ERROR, session.snapshot.value.status)
         assertEquals(ErrorRecovery.RESET, session.snapshot.value.error?.recovery)
         assertEquals(1, backend.seekRequests.size)
+        assertEquals(1, backend.stopCount)
         val failed = session.snapshot.value
         backend.emit(BackendEvent.SeekCompleted(generation, backend.seekRequests.single().seekGeneration, Milliseconds(5_000)))
         backend.emit(BackendEvent.BufferingChanged(generation, false))

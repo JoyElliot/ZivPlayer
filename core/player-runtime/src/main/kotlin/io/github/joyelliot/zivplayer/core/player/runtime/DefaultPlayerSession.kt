@@ -194,6 +194,9 @@ class DefaultPlayerSession(
                         if (!closing && inFlightSeek == message.request && activeGeneration == message.request.generation) {
                             enterError(PlayerError(PlayerErrorKind.BACKEND_OPERATION_FAILED,
                                 "The playback backend could not finish the seek before the deadline.", ErrorRecovery.RESET))
+                            // Late decoder readiness must not restart unowned audio behind ERROR.
+                            // Keep the timeout as the reported error even if cleanup also fails.
+                            callBackend("stop playback after seek timeout") { stop() }
                         }
                     }
                     Message.Shutdown -> {
