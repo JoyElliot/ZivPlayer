@@ -21,6 +21,10 @@ interface RecentMediaRepository {
 
     suspend fun remember(registration: MediaRegistration): MediaRecord
 
+    /** Preserves input order and stable identities, including repeated queue occurrences. */
+    suspend fun rememberAll(registrations: List<MediaRegistration>): List<MediaRecord> =
+        registrations.map { remember(it) }
+
     /** Promotes a prepared queue item only when the playback service starts that item. */
     suspend fun markOpened(id: MediaId, openedAt: EpochMilliseconds): Boolean {
         val stored = findById(id)?.record ?: return false

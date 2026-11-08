@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.ensureActive
 import java.util.UUID
 
 data class PendingMediaPlayback(
@@ -188,11 +187,7 @@ class MediaSelectionViewModel(
         val selected = items.toList()
         mediaOperationJob = viewModelScope.launch {
             try {
-                val documents = selected.map { item ->
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    dependencies.mediaDocumentRegistrar.open(Uri.parse(item.sourceUri.value),
-                        persistableReadOffered = false, visibleInHistory = false)
-                }
+                val documents = dependencies.mediaDocumentRegistrar.openLibrary(selected)
                 val opened = documents[startIndex]
                 val checkpoint = repository.findById(opened.mediaId)?.checkpoint
                 val resume = dependencies.playerPreferences.preferences.first().resumePlayback

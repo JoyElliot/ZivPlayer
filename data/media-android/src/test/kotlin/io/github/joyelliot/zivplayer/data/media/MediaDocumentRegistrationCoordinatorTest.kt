@@ -6,6 +6,7 @@ import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.EpochMilliseconds
 import io.github.joyelliot.zivplayer.core.media.MediaRecord
 import io.github.joyelliot.zivplayer.core.media.MediaRegistration
+import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.PlaybackCheckpoint
 import io.github.joyelliot.zivplayer.core.media.RecentMedia
 import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
@@ -20,6 +21,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaDocumentRegistrationCoordinatorTest {
+    @Test
+    fun `library batch reuses scanned metadata and a single grant snapshot`() = runBlocking {
+        val repository = FakeRepository()
+        val access = FakeDocumentAccess(PersistedReadGrant.PREEXISTING)
+        val items = listOf(libraryItem(SOURCE_URI), libraryItem("content://provider/document/43"), libraryItem(SOURCE_URI))
+        val opened = coordinator(repository, access).openLibrary(items)
+        assertEquals(items.map { it.sourceUri.value }, opened.map { it.sourceUri })
+        assertEquals(opened.first().mediaId, opened.last().mediaId)
+        assertTrue(opened.all { it.isRestartSafe && it.metadata.title == "Scanned.mkv" && it.mimeType == "video/x-matroska" })
+        assertEquals(1, access.snapshotCount)
+        assertEquals(0, access.detailsCount)
+        assertTrue(access.takePolicy.isEmpty())
+        assertTrue(repository.remembered.all { !it.visibleInHistory })
+    }
+
+    @Test
+    fun `library batch retains session fallback for lost grants and failed history`() = runBlocking {
+        val lost = FakeDocumentAccess(PersistedReadGrant.UNAVAILABLE)
+        val repository = FakeRepository()
+        val unavailable = coordinator(repository, lost).openLibrary(listOf(libraryItem(SOURCE_URI))).single()
+        assertEquals(MediaDocumentPersistence.SESSION_ONLY_PERMISSION_UNAVAILABLE, unavailable.persistence)
+        assertTrue(repository.remembered.isEmpty())
+        val existing = FakeDocumentAccess(PersistedReadGrant.PREEXISTING)
+        val failed = coordinator(FakeRepository(failRemember = true), existing)
+            .openLibrary(listOf(libraryItem(SOURCE_URI))).single()
+        assertEquals(MediaDocumentPersistence.SESSION_ONLY_HISTORY_WRITE_FAILED, failed.persistence)
+        assertEquals("Scanned.mkv", failed.metadata.title)
+        assertTrue(existing.released.isEmpty())
+    }
+
+    private fun libraryItem(uri: String) = LibraryMedia("folder", DurableMediaUri(uri), "Scanned.mkv",
+        "video/x-matroska", "Scanned.mkv", null, null)
+
     @Test
     fun `library queue uses existing identity without publishing history or taking new grants`() = runBlocking {
         val repository = FakeRepository()
@@ -164,6 +198,13 @@ class MediaDocumentRegistrationCoordinatorTest {
     ) : DocumentAccess {
         val released = mutableListOf<String>()
         val takePolicy = mutableListOf<Boolean>()
+        var snapshotCount = 0
+        var detailsCount = 0
+
+        override fun persistedReadableSources(sourceUris: List<String>): Set<String> {
+            snapshotCount++
+            return if (grant == PersistedReadGrant.PREEXISTING) sourceUris.toSet() else emptySet()
+        }
 
         override fun acquirePersistedReadGrant(
             sourceUri: String,
@@ -182,10 +223,13 @@ class MediaDocumentRegistrationCoordinatorTest {
             return releaseSucceeds
         }
 
-        override fun readDetails(sourceUri: String): MediaDocumentDetails = MediaDocumentDetails(
+        override fun readDetails(sourceUri: String): MediaDocumentDetails {
+            detailsCount++
+            return MediaDocumentDetails(
             mimeType = "video/mp4",
             metadata = MediaMetadata(title = "Example.mp4"),
         )
+        }
     }
 
     private class FakeRepository(

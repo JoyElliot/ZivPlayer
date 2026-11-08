@@ -25,6 +25,9 @@ internal interface RecentMediaDao {
     @Query("SELECT * FROM recent_media WHERE source_uri = :sourceUri LIMIT 1")
     suspend fun findBySourceUri(sourceUri: String): RecentMediaEntity?
 
+    @Query("SELECT * FROM recent_media WHERE source_uri IN (:sourceUris)")
+    suspend fun findBySourceUris(sourceUris: List<String>): List<RecentMediaEntity>
+
     @Query("SELECT source_uri FROM recent_media")
     suspend fun allSourceUris(): List<String>
 
@@ -33,6 +36,9 @@ internal interface RecentMediaDao {
 
     @Upsert
     suspend fun upsert(entity: RecentMediaEntity)
+
+    @Upsert
+    suspend fun upsertAll(entities: List<RecentMediaEntity>)
 
     @Query("DELETE FROM recent_media WHERE media_id = :mediaId")
     suspend fun deleteById(mediaId: String): Int

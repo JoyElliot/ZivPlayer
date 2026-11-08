@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.EpochMilliseconds
 import io.github.joyelliot.zivplayer.core.media.MediaRegistration
+import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
 import io.github.joyelliot.zivplayer.core.model.MediaId
 import io.github.joyelliot.zivplayer.core.model.MediaMetadata
@@ -58,6 +59,13 @@ class MediaDocumentRegistrar private constructor(
     private val operationMutex: Mutex,
 ) {
 
+    /** Scanning already read these names/types. Do not re-query every provider before playback. */
+    suspend fun openLibrary(items: List<LibraryMedia>): List<OpenedMediaDocument> = withContext(ioDispatcher) {
+        operationMutex.withLock {
+            withContext(NonCancellable) { coordinator.openLibrary(items) }
+        }
+    }
+
     suspend fun open(
         uri: Uri,
         persistableReadOffered: Boolean,
@@ -103,6 +111,30 @@ internal class MediaDocumentRegistrationCoordinator(
     private val clock: () -> Long,
     private val sessionIdFactory: () -> MediaId,
 ) {
+    suspend fun openLibrary(items: List<LibraryMedia>): List<OpenedMediaDocument> {
+        require(items.size in 1..500)
+        val granted = try {
+            documentAccess.persistedReadableSources(items.map { it.sourceUri.value })
+        } catch (failure: CancellationException) { throw failure
+        } catch (_: Exception) { emptySet() }
+        val registrations = items.filter { it.sourceUri.value in granted }.map {
+            MediaRegistration(it.sourceUri, it.mimeType, MediaMetadata(title = it.title),
+                EpochMilliseconds(clock()), visibleInHistory = false)
+        }
+        val records = try {
+            repository.rememberAll(registrations).associateBy { it.sourceUri.value }
+        } catch (failure: CancellationException) { throw failure
+        } catch (_: Exception) { emptyMap() }
+        return items.map { item ->
+            val record = records[item.sourceUri.value]
+            if (record != null) OpenedMediaDocument(record.id, record.sourceUri.value, record.mimeType,
+                record.metadata, MediaDocumentPersistence.PERSISTED)
+            else sessionOnly(item.sourceUri.value, MediaDocumentDetails(item.mimeType, MediaMetadata(title = item.title)),
+                if (item.sourceUri.value in granted) MediaDocumentPersistence.SESSION_ONLY_HISTORY_WRITE_FAILED
+                else MediaDocumentPersistence.SESSION_ONLY_PERMISSION_UNAVAILABLE)
+        }
+    }
+
     suspend fun open(
         sourceUri: String,
         persistableReadOffered: Boolean = true,
@@ -205,6 +237,9 @@ internal data class MediaDocumentDetails(
 )
 
 internal interface DocumentAccess {
+    /** One grant snapshot for a library queue; does not acquire new provider permissions. */
+    fun persistedReadableSources(sourceUris: List<String>): Set<String>
+
     fun acquirePersistedReadGrant(
         sourceUri: String,
         mayTakeNewGrant: Boolean,
@@ -218,6 +253,14 @@ internal interface DocumentAccess {
 private class AndroidDocumentAccess(
     private val contentResolver: ContentResolver,
 ) : DocumentAccess {
+    override fun persistedReadableSources(sourceUris: List<String>): Set<String> {
+        val grants = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
+        return sourceUris.filterTo(mutableSetOf()) { source ->
+            val uri = Uri.parse(source)
+            grants.any { grantCoversDocument(it, uri) }
+        }
+    }
+
     override fun acquirePersistedReadGrant(
         sourceUri: String,
         mayTakeNewGrant: Boolean,

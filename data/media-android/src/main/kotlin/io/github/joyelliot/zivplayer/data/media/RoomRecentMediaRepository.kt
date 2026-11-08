@@ -52,6 +52,20 @@ class RoomRecentMediaRepository internal constructor(
             true
         }
 
+    override suspend fun rememberAll(registrations: List<MediaRegistration>): List<MediaRecord> =
+        database.withTransaction {
+            val stored = registrations.map { it.sourceUri.value }.distinct().chunked(500)
+                .flatMap { dao.findBySourceUris(it) }.associateBy { it.sourceUri }.toMutableMap()
+            val records = registrations.map { registration ->
+                val uri = registration.sourceUri.value
+                val entity = stored[uri]?.merge(registration) ?: registration.toNewEntity(idFactory())
+                stored[uri] = entity
+                entity.toRecentMedia().record
+            }
+            dao.upsertAll(stored.values.toList())
+            records
+        }
+
     override suspend fun markOpened(id: MediaId, openedAt: io.github.joyelliot.zivplayer.core.media.EpochMilliseconds): Boolean =
         dao.markOpened(id.value, openedAt.value) > 0
 
