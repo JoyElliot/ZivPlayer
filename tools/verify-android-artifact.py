@@ -157,12 +157,87 @@ def platform_libraries(abis: set[str]) -> dict[str, dict]:
     return result
 
 
+def libass_libraries(abis: set[str]) -> tuple[dict, dict]:
+    """Add independent Maven provenance without changing the native execution receipt."""
+    lock = json.loads((ROOT / "tools/libass-lock.json").read_text(encoding="utf-8"))
+    require(lock["schemaVersion"] == 1 and lock["group"] == "io.github.peerless2012" and lock["version"] == "0.5.1",
+            "unsupported libass lock")
+    require(set(lock["libraries"]) == {f"{abi}/{lib}" for abi in abis for lib in ("libass.so", "libasskt.so")},
+            "libass ABI/library inventory differs")
+    require(len(lock["bindings"]) == 3 and sum(map(len, lock["bindings"].values())) == 19,
+            "libass requires three JNI classes and nineteen native methods")
+    dependency_lock = (ROOT / "apps/android/gradle.lockfile").read_text(encoding="utf-8")
+    metadata = ET.parse(ROOT / "gradle/verification-metadata.xml").getroot()
+    for node in metadata.iter():
+        node.tag = node.tag.rsplit("}", 1)[-1]
+    cache = Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))) / "caches/modules-2/files-2.1"
+    bridge = None
+    for artifact, expected_sha in lock["aars"].items():
+        coordinate = f"{lock['group']}:{artifact}:{lock['version']}"
+        require(any(line.startswith(coordinate + "=") for line in dependency_lock.splitlines()),
+                f"libass dependency is not locked: {coordinate}")
+        aar_name = f"{artifact}-{lock['version']}.aar"
+        checksums = [node.attrib["value"] for component in metadata.iter("component")
+                     if component.attrib == {"group": lock["group"], "name": artifact, "version": lock["version"]}
+                     for entry in component.findall("artifact") if entry.get("name") == aar_name
+                     for node in entry.findall("sha256")]
+        require(checksums == [expected_sha], f"libass AAR checksum differs: {coordinate}")
+        accepted = [path for path in (cache / lock["group"] / artifact / lock["version"]).glob(f"*/{aar_name}")
+                    if staging.digest(path)[0] == expected_sha]
+        require(bool(accepted), f"verified libass AAR missing: {coordinate}")
+        if artifact == "ass-kt":
+            bridge = accepted[0]
+    require(bridge is not None, "libass bridge AAR missing")
+    result = {}
+    with zipfile.ZipFile(bridge) as archive:
+        for relative, expected in lock["libraries"].items():
+            abi, library = relative.split("/")
+            raw = archive.read("jni/" + relative)
+            require((hashlib.sha256(raw).hexdigest(), len(raw)) == (expected["sha256"], expected["sizeBytes"]),
+                    f"locked libass AAR native bytes differ: {relative}")
+            require(raw[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", raw, 16)[0] == 3 and
+                    struct.unpack_from("<H", raw, 18)[0] == {"arm64-v8a": 183, "x86_64": 62}[abi],
+                    f"libass ELF type or machine differs: {relative}")
+            phoff = struct.unpack_from("<Q", raw, 32)[0]
+            entry_size, count = struct.unpack_from("<HH", raw, 54)
+            require(entry_size == 56 and 0 < count < 256, "invalid libass program headers")
+            headers = [struct.unpack_from("<IIQQQQQQ", raw, phoff + i * entry_size) for i in range(count)]
+            loads = [header for header in headers if header[0] == 1]
+            require(bool(loads) and all(h[7] >= 16384 and h[2] % h[7] == h[3] % h[7] for h in loads),
+                    f"libass ELF LOAD alignment differs: {relative}")
+            dynamic = [h for h in headers if h[0] == 2]
+            require(len(dynamic) == 1, "libass needs exactly one dynamic table")
+            tags = []
+            for offset in range(dynamic[0][2], dynamic[0][2] + dynamic[0][5], 16):
+                tag, value = struct.unpack_from("<qQ", raw, offset)
+                if tag == 0:
+                    break
+                tags.append((tag, value))
+            strings = [value for tag, value in tags if tag == 5]
+            require(len(strings) == 1, "libass dynamic string table differs")
+            string_loads = [h for h in loads if h[3] <= strings[0] < h[3] + h[5]]
+            require(len(string_loads) == 1, "libass dynamic strings are not file-backed")
+            string_base = string_loads[0][2] + strings[0] - string_loads[0][3]
+            def string(value: int) -> str:
+                start = string_base + value
+                return raw[start:raw.index(b"\0", start)].decode("ascii")
+            needed = [string(value) for tag, value in tags if tag == 1]
+            sonames = [string(value) for tag, value in tags if tag == 14]
+            require(sonames == [library] and needed == lock["needed"][library],
+                    f"libass SONAME/NEEDED differs: {relative}")
+            require("libc++_shared.so" not in needed, "libass may not require a second C++ runtime")
+            result["lib/" + relative] = dict(expected, source="io.github.peerless2012:ass-kt:0.5.1",
+                                            aarSha256=lock["aars"]["ass-kt"], needed=needed)
+    return result, lock["bindings"]
+
+
 def verify(apk: Path, engine: str = "exo") -> dict:
     contract = None
     lock = None
     expected_methods = None
     engine_marker = None
     required_classes = set()
+    ass_methods = {}
     if engine == "libmpv":
         lock = staging.read_json(staging.DEFAULT_LOCK)[0]
         staging.verify(staging.DEFAULT_STAGE, lock)
@@ -189,7 +264,11 @@ def verify(apk: Path, engine: str = "exo") -> dict:
         required_classes = {"Lio/github/joyelliot/zivplayer/ZivPlayerApplication;",
                             "Lio/github/joyelliot/zivplayer/platform/playback/PlaybackService;"}
     platform = platform_libraries(abis)
+    if engine == "exo":
+        ass_libraries, ass_methods = libass_libraries(abis)
+        platform.update(ass_libraries)
     expected.update(platform)
+    ass_bindings = {name: [] for name in ass_methods}
     native_records, bindings = [], []
     found_classes, found_engine_marker = set(), False
     with zipfile.ZipFile(apk) as archive, apk.open("rb") as raw_apk:
@@ -218,6 +297,8 @@ def verify(apk: Path, engine: str = "exo") -> dict:
         for name in names:
             if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name):
                 dex = Dex(archive.read(name))
+                for descriptor in ass_methods:
+                    ass_bindings[descriptor].extend(dex.find_binding(descriptor))
                 if contract is not None:
                     bindings.extend(dex.find_binding(f"L{contract['bindingsClass']};"))
                 else:
@@ -233,12 +314,14 @@ def verify(apk: Path, engine: str = "exo") -> dict:
     else:
         require(found_classes == required_classes, "APK is missing ZivPlayer application/service entry points")
         require(found_engine_marker, "APK is missing the expected ExoPlayer engine version marker")
+        require(all(ass_bindings[name] == [methods] for name, methods in ass_methods.items()),
+                "APK libass JNI classes or nineteen native method descriptors differ")
     apk_sha, apk_size = staging.digest(apk)
     report = {"schemaVersion": 2, "engine": engine, "apk": apk.name, "apkSha256": apk_sha,
               "apkSizeBytes": apk_size, "artifacts": native_records,
               "devicePlaybackEvidence": "not-verified", "releaseInput": False}
     if engine_marker is not None:
-        report.update(engineVersion=engine_marker, applicationClasses=sorted(found_classes))
+        report.update(engineVersion=engine_marker, applicationClasses=sorted(found_classes), libassNativeMethods=ass_methods)
     if contract is not None:
         report.update(nativeReceiptSha256=lock["receiptSha256"], bindingsClass=contract["bindingsClass"],
                       dexNativeMethods=expected_methods, runtimeRegistrationEvidence="pending-device-art-smoke")

@@ -55,6 +55,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            // The pinned libass libraries link the platform C runtime, not this unused AAR payload.
+            excludes += "**/libc++_shared.so"
             keepDebugSymbols += "**/*.so"
         }
     }
@@ -84,6 +86,7 @@ dependencies {
     implementation(project(":feature:library"))
     implementation(project(":feature:settings"))
     implementation(project(":platform:playback-android"))
+    implementation(project(":platform:exoplayer-android"))
     implementation(project(":ui:design-system-miuix"))
 
     implementation(libs.androidx.core.ktx)

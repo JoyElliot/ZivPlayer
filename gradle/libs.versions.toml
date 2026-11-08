@@ -9,6 +9,7 @@ lifecycle = "2.11.0"
 miuix = "0.9.4"
 coroutines = "1.11.0"
 media3 = "1.11.1"
+libass = "0.5.1"
 datastore = "1.3.0"
 room = "2.8.5"
 navigation = "2.10.2"
@@ -46,6 +47,8 @@ androidx-media3-common = { module = "androidx.media3:media3-common", version.ref
 androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
+libass-media = { module = "io.github.peerless2012:ass-media", version.ref = "libass" }
+libass-kt = { module = "io.github.peerless2012:ass-kt", version.ref = "libass" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }

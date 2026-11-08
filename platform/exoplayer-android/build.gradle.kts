@@ -33,6 +33,8 @@ dependencies {
     api(project(":core:player-runtime"))
     api(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.libass.media)
+    implementation(libs.libass.kt)
     implementation(libs.kotlinx.coroutines.android)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

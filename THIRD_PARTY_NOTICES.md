@@ -7,7 +7,10 @@ SBOM before distribution.
 
 The current Android application uses AndroidX Media3 ExoPlayer 1.11.1
 (Apache-2.0), including its exoplayer, common, container, datasource, extractor, decoder,
-database, session and UI modules. It does not bundle the retired mpv/FFmpeg/libass native
+database, session and UI modules. ASS/SSA output uses libass-android 0.5.1
+(`ass-media` and `ass-kt`, MIT; Copyright (c) 2025 peerless2012), with the separate
+libass/font stack embedded in that AAR. Its exact native bytes and JNI contract
+are recorded in `tools/libass-lock.json`. It does not bundle the retired mpv/FFmpeg
 stack. The native build descriptions and mpv-related component rows below
 remain the inventory for historical libmpv artifacts and retained source
 tooling. AndroidX (including DataStore), UI and language runtime rows still
@@ -75,3 +78,8 @@ product notices as explicit pending gates.
 
 This inventory is not a substitute for the generated release SBOM or the
 complete corresponding-source bundle.
+
+The libass-android AAR is a separate dependency from the historical native
+execution receipt. Its bundled libass and font dependencies require their own
+complete source, license and notice inventory before distribution; the historical
+mpv build receipt does not attest to these Maven artifacts.
