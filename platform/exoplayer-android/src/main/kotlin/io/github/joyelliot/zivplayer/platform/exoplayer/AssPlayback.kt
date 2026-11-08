@@ -117,5 +117,6 @@ internal class AssTrackSelection(private val handler: AssHandler) {
         if (selected != selectedId && handler.track != null) handler.onTracksChanged(Tracks.EMPTY)
         selectedId = selected
         handler.onTracksChanged(tracks)
+        handler.track != null
     }
 }

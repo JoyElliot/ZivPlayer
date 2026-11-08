@@ -73,6 +73,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         var ticker: Job? = null
         var fonts: Job? = null
         @Volatile var assRetired = false
+        var assHasTrack = false
+        var assSelectionRevision = 0L
         var lastPositionUpdateMs = 0L
     }
 
@@ -285,7 +287,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             player.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (isCurrent(state)) {
-                        state.assSelection.update(assTracks(tracks, options.subtitleDelayMs != 0 && subtitles.isNotEmpty()))
+                        state.assSelectionRevision++
+                        state.assHasTrack = state.assSelection.update(assTracks(tracks, options.subtitleDelayMs != 0 && subtitles.isNotEmpty()))
                         updateAssOutput(state)
                         redrawAss(state)
                     }
@@ -316,7 +319,14 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             player.prepare()
             state.ticker = scope.launch {
                 while (isCurrent(state)) {
-                    delay(if (synchronized(ass) { ass.track != null }) 100 else 250)
+                    delay(if (state.assHasTrack) 100 else 250)
+                    val selectionRevision = state.assSelectionRevision
+                    // Creating a native ASS track can hold this monitor for hundreds of ms.
+                    // Poll lazy readiness off main so opening/rotation keeps drawing frames.
+                    val assHasTrack = withContext(Dispatchers.Default) {
+                        synchronized(ass) { !state.assRetired && ass.track != null }
+                    }
+                    if (isCurrent(state) && selectionRevision == state.assSelectionRevision) state.assHasTrack = assHasTrack
                     if (isCurrent(state)) updateAssOutput(state)
                     // Text extraction and GL view creation can finish after a paused renderer's
                     // last tick. Replay that time; libass skips unchanged frames internally.
@@ -441,14 +451,14 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     }
 
     private fun redrawAss(state: Active) {
-        if (state.ended || synchronized(state.ass) { state.ass.track == null }) return
+        if (state.ended || !state.assHasTrack) return
         val timeUs = state.player.currentPosition.coerceAtLeast(0) * 1000 - options.subtitleDelayMs * 1000L
         state.ass.videoTime = timeUs
         state.ass.videoTimeCallback?.invoke(timeUs)
     }
 
     private fun updateAssOutput(state: Active) {
-        if (!state.ended && synchronized(state.ass) { state.ass.track != null }) {
+        if (!state.ended && state.assHasTrack) {
             AssSubtitleOutput.state.value = AssSubtitleOutput.State(state, state.ass)
             if (state.fonts == null) state.fonts = scope.launch {
                 val files = withContext(Dispatchers.IO) {
