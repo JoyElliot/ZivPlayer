@@ -17,11 +17,26 @@ internal object AssSubtitleOutput {
     fun clear(owner: Any) { if (state.value.owner === owner) state.value = State() }
 }
 
+private object AssOverlaySurfaces {
+    private val handlers = mutableMapOf<AssHandler, SubtitleRenderTargets>()
+    fun isActive(handler: AssHandler, owner: Any) = handlers[handler]?.isActive(owner) == true
+    fun bind(handler: AssHandler, owner: Any, draw: (Long) -> Unit, activate: () -> Unit) {
+        handlers.getOrPut(handler) { SubtitleRenderTargets { handler.videoTimeCallback = it } }
+            .bind(owner, draw, activate)
+    }
+    fun unbind(handler: AssHandler, owner: Any) {
+        handlers[handler]?.let { targets ->
+            targets.unbind(owner)
+            if (targets.isEmpty) handlers.remove(handler)
+        }
+    }
+}
+
 /** A subtitle-only texture measured in the exact displayed video rectangle, including FIT/FILL. */
 fun createAssSubtitleOverlay(context: Context): FrameLayout = object : FrameLayout(context) {
     private var scope: CoroutineScope? = null
     private var handler: AssHandler? = null
-    private var renderRequest: ((Long) -> Unit)? = null
+    private val renderOwner = Any()
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -35,20 +50,27 @@ fun createAssSubtitleOverlay(context: Context): FrameLayout = object : FrameLayo
                         val delegate = checkNotNull(overlay.surfaceTextureListener)
                         overlay.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                                ass.onSurfaceSizeChanged(width, height)
                                 delegate.onSurfaceTextureAvailable(surface, width, height)
-                                overlay.requestRender(ass.videoTime)
+                                // An attached background Activity may have no live texture. It
+                                // must not replace the foreground Activity's render callback.
+                                AssOverlaySurfaces.bind(ass, renderOwner, overlay::requestRender) {
+                                    ass.onSurfaceSizeChanged(overlay.width, overlay.height)
+                                    delegate.onSurfaceTextureSizeChanged(surface, overlay.width, overlay.height)
+                                    overlay.requestRender(ass.videoTime)
+                                }
                             }
                             override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                                if (!AssOverlaySurfaces.isActive(ass, renderOwner)) return
                                 ass.onSurfaceSizeChanged(width, height)
                                 delegate.onSurfaceTextureSizeChanged(surface, width, height)
                                 overlay.requestRender(ass.videoTime)
                             }
-                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture) = delegate.onSurfaceTextureDestroyed(surface)
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                AssOverlaySurfaces.unbind(ass, renderOwner)
+                                return delegate.onSurfaceTextureDestroyed(surface)
+                            }
                             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = delegate.onSurfaceTextureUpdated(surface)
                         }
-                        renderRequest = overlay::requestRender
-                        ass.videoTimeCallback = renderRequest
                         addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
                     }
                 }
@@ -57,9 +79,7 @@ fun createAssSubtitleOverlay(context: Context): FrameLayout = object : FrameLayo
     }
 
     private fun unbind() {
-        // An old Activity must not detach the replacement Activity's callback.
-        handler?.takeIf { it.videoTimeCallback === renderRequest }?.videoTimeCallback = null
-        renderRequest = null
+        handler?.let { AssOverlaySurfaces.unbind(it, renderOwner) }
         handler = null
         removeAllViews()
     }
