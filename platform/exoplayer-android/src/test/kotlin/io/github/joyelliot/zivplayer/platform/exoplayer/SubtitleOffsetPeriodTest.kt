@@ -72,6 +72,32 @@ class SubtitleOffsetPeriodTest {
         assertTrue(prepared && loading)
     }
 
+    @Test fun lazySubtitleBeyondVideoEndCannotKeepTheCombinedLoaderAlive() {
+        val period = SubtitleOffsetPeriod(child { _, _ -> 0L }, 60_000_000)
+        assertEquals(60_000_000L, period.bufferedPositionUs) // duration not discovered yet
+        period.durationUs = 12_000_000
+        assertEquals(C.TIME_END_OF_SOURCE, period.bufferedPositionUs)
+        assertEquals(C.TIME_END_OF_SOURCE, period.nextLoadPositionUs)
+        period.durationUs = 90_000_000 // a later timeline refresh remains effective
+        assertEquals(60_000_000L, period.bufferedPositionUs)
+    }
+
+    @Test fun smallSignedOffsetsClipOnlyTheTailAndKeepSentinels() {
+        for (offset in listOf(-1_000_000L, 1_000_000L)) {
+            var childPosition = 5_000_000L
+            val period = SubtitleOffsetPeriod(child { _, _ -> childPosition }, offset)
+            period.durationUs = 12_000_000
+            assertEquals(childPosition + offset, period.bufferedPositionUs)
+            childPosition = 12_000_000 - offset
+            assertEquals(C.TIME_END_OF_SOURCE, period.bufferedPositionUs)
+            assertEquals(C.TIME_END_OF_SOURCE, period.nextLoadPositionUs)
+            childPosition = C.TIME_UNSET
+            assertEquals(C.TIME_UNSET, period.bufferedPositionUs)
+            childPosition = C.TIME_END_OF_SOURCE
+            assertEquals(C.TIME_END_OF_SOURCE, period.bufferedPositionUs)
+        }
+    }
+
     @Test fun allSentinelsRemainSentinelsInBothDirections() {
         for (sentinel in listOf(C.TIME_UNSET, C.TIME_END_OF_SOURCE)) for (offset in listOf(-60_000_000L, 60_000_000L)) {
             assertEquals(sentinel, subtitleShiftTime(sentinel, offset))

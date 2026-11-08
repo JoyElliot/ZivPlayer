@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Timeline
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.LoadingInfo
@@ -47,11 +48,36 @@ private fun sourceWithExternalSubtitles(context: Context, item: MediaItem,
 }
 
 internal class SubtitleOffsetMediaSource(source: MediaSource, private val offsetUs: Long) : WrappingMediaSource(source) {
-    override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
-        SubtitleOffsetPeriod(mediaSource.createPeriod(id, allocator, subtitleChildPosition(startPositionUs, offsetUs)), offsetUs)
+    private var timeline: Timeline = Timeline.EMPTY
+    private val periods = mutableMapOf<SubtitleOffsetPeriod, Any>()
 
-    override fun releasePeriod(mediaPeriod: MediaPeriod) =
-        mediaSource.releasePeriod((mediaPeriod as SubtitleOffsetPeriod).child)
+    override fun onChildSourceInfoRefreshed(newTimeline: Timeline) {
+        timeline = newTimeline
+        periods.forEach { (period, uid) -> period.durationUs = durationUs(uid) }
+        super.onChildSourceInfoRefreshed(newTimeline)
+    }
+
+    override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
+        SubtitleOffsetPeriod(mediaSource.createPeriod(id, allocator, subtitleChildPosition(startPositionUs, offsetUs)), offsetUs).also {
+            periods[it] = id.periodUid
+            it.durationUs = durationUs(id.periodUid)
+        }
+
+    override fun releasePeriod(mediaPeriod: MediaPeriod) {
+        val period = mediaPeriod as SubtitleOffsetPeriod
+        periods.remove(period)
+        mediaSource.releasePeriod(period.child)
+    }
+
+    override fun releaseSourceInternal() {
+        super.releaseSourceInternal()
+        periods.clear()
+        timeline = Timeline.EMPTY
+    }
+
+    private fun durationUs(uid: Any): Long = timeline.getIndexOfPeriod(uid).let { index ->
+        if (index == C.INDEX_UNSET) C.TIME_UNSET else timeline.getPeriod(index, Timeline.Period()).durationUs
+    }
 
     override fun getMediaTimeForChildMediaTime(mediaTimeMs: Long, mediaPeriodId: MediaSource.MediaPeriodId?): Long =
         subtitleShiftTime(mediaTimeMs, offsetUs / 1000)
@@ -61,6 +87,7 @@ internal class SubtitleOffsetMediaSource(source: MediaSource, private val offset
 internal class SubtitleOffsetPeriod(val child: MediaPeriod, private val offsetUs: Long) : MediaPeriod by child,
     MediaPeriod.Callback {
     private lateinit var callback: MediaPeriod.Callback
+    var durationUs: Long = C.TIME_UNSET
 
     override fun prepare(callback: MediaPeriod.Callback, positionUs: Long) {
         this.callback = callback
@@ -92,8 +119,15 @@ internal class SubtitleOffsetPeriod(val child: MediaPeriod, private val offsetUs
     override fun readDiscontinuity(): Long { child.readDiscontinuity(); return C.TIME_UNSET }
     override fun discardBuffer(positionUs: Long, toKeyframe: Boolean) =
         child.discardBuffer(subtitleChildPosition(positionUs, offsetUs), toKeyframe)
-    override fun getBufferedPositionUs() = subtitleShiftTime(child.bufferedPositionUs, offsetUs)
-    override fun getNextLoadPositionUs() = subtitleShiftTime(child.nextLoadPositionUs, offsetUs)
+    // A lazy sidecar may never load when all of its delayed samples lie past AV EOS.
+    // Both positions must terminate, otherwise CompositeSequenceableLoader can retain
+    // an old finite AV buffer and ClippingSampleStream never synthesizes text EOS.
+    private fun boundedPosition(positionUs: Long): Long = subtitleShiftTime(positionUs, offsetUs).let {
+        if (it != C.TIME_UNSET && it != C.TIME_END_OF_SOURCE && durationUs != C.TIME_UNSET && it >= durationUs)
+            C.TIME_END_OF_SOURCE else it
+    }
+    override fun getBufferedPositionUs() = boundedPosition(child.bufferedPositionUs)
+    override fun getNextLoadPositionUs() = boundedPosition(child.nextLoadPositionUs)
     override fun continueLoading(loadingInfo: LoadingInfo) = child.continueLoading(loadingInfo.buildUpon()
         .setPlaybackPositionUs(subtitleChildPosition(loadingInfo.playbackPositionUs, offsetUs)).build())
     override fun reevaluateBuffer(positionUs: Long) = child.reevaluateBuffer(subtitleChildPosition(positionUs, offsetUs))

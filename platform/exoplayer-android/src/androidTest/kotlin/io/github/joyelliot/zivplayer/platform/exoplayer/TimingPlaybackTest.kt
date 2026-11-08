@@ -11,6 +11,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.type.AssRenderType
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -116,17 +118,19 @@ class TimingPlaybackTest {
     }
 
     private fun withPlayer(media: MediaItem, options: PlaybackOptions, disableText: Boolean = false, block: (ExoPlayer) -> Unit) {
+        val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
         val player = onMain {
-            ExoPlayer.Builder(context, DelayRenderersFactory(context, options.audioDelayMs))
+            ExoPlayer.Builder(context, AssPlaybackRenderers(DelayRenderersFactory(context, options.audioDelayMs), ass,
+                options.subtitleDelayMs * 1000L))
                 .setLoadControl(playbackLoadControlBuilder(options).build()).build().apply {
                     volume = 0f
                     trackSelectionParameters = trackSelectionParameters.buildUpon().setPreferredTextLanguage("en")
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disableText).build()
-                    setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs))
+                    setMediaSource(playbackMediaSource(context, media, options.subtitleDelayMs, ass))
                     prepare()
                 }
         }
-        try { block(player) } finally { onMain { player.release() } }
+        try { block(player) } finally { onMain { player.release(); synchronized(ass) { ass.release() } } }
     }
 
     private fun await(player: ExoPlayer, reason: String, timeoutMs: Long = 15_000, condition: ExoPlayer.() -> Boolean) {
