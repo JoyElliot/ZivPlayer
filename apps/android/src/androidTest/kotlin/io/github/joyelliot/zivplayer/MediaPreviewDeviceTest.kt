@@ -15,7 +15,7 @@ class MediaPreviewDeviceTest {
     @get:Rule val foreground = DeviceForegroundRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private fun request(file: String, audio: Boolean) = MediaPreviewRequest(
-        "content://io.github.joyelliot.zivplayer.test.fixtures/$file", audio,
+        "content://io.github.joyelliot.zivplayer.test.fixtures/$file", audio, modifiedEpochMs = System.nanoTime(),
     )
 
     @Test fun decodesVideoFrameAndReusesCachedBitmap() = runBlocking {

@@ -29,21 +29,29 @@ data class MediaPreviewRequest(
 object MediaPreviewLoader {
     private const val EDGE = 512
     private const val DISK_BYTES = 48L * 1024 * 1024
+    private const val UNVERSIONED_CACHE_MS = 10 * 60 * 1000L
     private val decoder = Semaphore(1)
     private val memory = object : LruCache<MediaPreviewRequest, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: MediaPreviewRequest, value: Bitmap) = value.allocationByteCount
     }
     private val failures = LruCache<MediaPreviewRequest, Long>(128)
+    private val cachedAt = LruCache<MediaPreviewRequest, Long>(256)
 
-    fun peek(request: MediaPreviewRequest): Bitmap? = memory.get(request)
+    fun peek(request: MediaPreviewRequest): Bitmap? {
+        if ((request.modifiedEpochMs ?: 0L) <= 0L &&
+            System.currentTimeMillis() - (cachedAt.get(request) ?: 0L) >= UNVERSIONED_CACHE_MS) {
+            memory.remove(request)
+        }
+        return memory.get(request)
+    }
 
     suspend fun load(context: Context, request: MediaPreviewRequest): Bitmap? = withContext(Dispatchers.IO) {
-        memory.get(request)?.let { return@withContext it }
+        peek(request)?.let { return@withContext it }
         val uri = Uri.parse(request.sourceUri)
         if (uri.scheme !in setOf("content", "file", "android.resource")) return@withContext null
         decoder.withPermit {
             currentCoroutineContext().ensureActive()
-            memory.get(request)?.let { return@withPermit it }
+            peek(request)?.let { return@withPermit it }
             val now = android.os.SystemClock.elapsedRealtime()
             if (failures.get(request)?.let { now - it < 60_000 } == true) return@withPermit null
             val directory = File(context.cacheDir, "media-previews-v1")
@@ -51,7 +59,12 @@ object MediaPreviewLoader {
                 .joinToString("") { "%02x".format(it) }
             val cached = File(directory, "$key.jpg")
             val bitmap = try {
-                readCache(cached) ?: extract(context.applicationContext, uri, request.audio)?.also {
+                readCache(cached, request) ?: extract(context.applicationContext, uri, request.audio)?.also {
+                    cachedAt.put(request, System.currentTimeMillis())
+                    memory.put(request, it)
+                    // Native extraction cannot be interrupted, but cancelled rows must release the
+                    // decoder before JPEG compression and disk maintenance delay the next request.
+                    currentCoroutineContext().ensureActive()
                     // Disk cache failures must not discard an already decoded preview.
                     runCatching {
                         directory.mkdirs()
@@ -69,17 +82,25 @@ object MediaPreviewLoader {
                 throw cancelled
             } catch (_: Exception) {
                 null
+            } catch (_: OutOfMemoryError) {
+                null
             }
             // A completed native decode is still reusable if its row scrolled out of view.
-            if (bitmap != null) memory.put(request, bitmap) else failures.put(request, now)
+            if (bitmap != null) {
+                cachedAt.put(request, if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis())
+                memory.put(request, bitmap)
+            } else failures.put(request, now)
             currentCoroutineContext().ensureActive()
             bitmap
         }
     }
 
-    private fun readCache(file: File): Bitmap? = if (file.isFile) {
-        BitmapFactory.decodeFile(file.path)?.also { file.setLastModified(System.currentTimeMillis()) }
-    } else null
+    private fun readCache(file: File, request: MediaPreviewRequest): Bitmap? {
+        if (!file.isFile) return null
+        val versioned = (request.modifiedEpochMs ?: 0L) > 0L
+        if (!versioned && System.currentTimeMillis() - file.lastModified() >= UNVERSIONED_CACHE_MS) return null
+        return BitmapFactory.decodeFile(file.path)?.also { if (versioned) file.setLastModified(System.currentTimeMillis()) }
+    }
 
     private fun extract(context: Context, uri: Uri, audio: Boolean): Bitmap? {
         val retriever = MediaMetadataRetriever()
@@ -93,6 +114,7 @@ object MediaPreviewLoader {
     }
 
     private fun decodeCover(bytes: ByteArray): Bitmap? {
+        if (bytes.size > 16 * 1024 * 1024) return null
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
