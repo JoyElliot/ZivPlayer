@@ -65,7 +65,7 @@ internal fun MediaPreview(request: MediaPreviewRequest?, modifier: Modifier = Mo
         onDispose { if (request != null) origins?.remove(request.sourceUri, snapshot) }
     }
     PreviewImage(bitmap, request?.audio == true,
-        modifier.size(if (request?.audio == true) 60.dp else 96.dp, 60.dp).onGloballyPositioned { slot.coordinates = it })
+        modifier.size(48.dp).onGloballyPositioned { slot.coordinates = it })
 }
 
 private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }
