@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -18,8 +20,7 @@ import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
-import io.github.joyelliot.zivplayer.designsystem.ZivLibraryTile
-import io.github.joyelliot.zivplayer.designsystem.ZivPlaybackIcon
+import androidx.compose.foundation.Canvas
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 
 internal fun LibraryMedia.previewRequest() = MediaPreviewRequest(
@@ -31,22 +32,43 @@ internal fun RecentMediaUiItem.previewRequest(): MediaPreviewRequest? = sourceUr
 }
 
 @Composable
-internal fun rememberMediaPreview(request: MediaPreviewRequest?): Bitmap? {
+internal fun rememberMediaPreview(request: MediaPreviewRequest?, active: Boolean = true): Bitmap? {
     val context = LocalContext.current.applicationContext
-    return key(request) {
+    return key(request, active) {
         val bitmap by produceState(request?.let(MediaPreviewLoader::peek)) {
-            if (request != null) value = MediaPreviewLoader.load(context, request)
+            if (request != null && active) value = MediaPreviewLoader.load(context, request)
         }
         bitmap
     }
 }
 
 @Composable
-internal fun MediaPreview(request: MediaPreviewRequest?, modifier: Modifier = Modifier) {
-    val bitmap = rememberMediaPreview(request)
+internal fun MediaPreview(request: MediaPreviewRequest?, modifier: Modifier = Modifier, origins: HomePreviewOrigins? = null,
+    active: Boolean = true) {
+    val bitmap = rememberMediaPreview(request, active)
+    val root by rememberUpdatedState(LocalPlayerCanvasCoordinates.current)
+    val currentBitmap by rememberUpdatedState(bitmap)
+    val slot = remember { PreviewCoordinates() }
+    DisposableEffect(request, origins) {
+        val snapshot: () -> HomePreviewOrigin? = {
+            val child = slot.coordinates
+            val parent = root
+            if (request != null && parent?.isAttached == true && child?.isAttached == true) {
+                val bounds = parent.localBoundingBoxOf(child, clipBounds = false)
+                if (bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.bottom > 0 &&
+                    bounds.left < parent.size.width && bounds.top < parent.size.height) {
+                    HomePreviewOrigin(request, VideoFrame(bounds.center.x, bounds.center.y, bounds.width, bounds.height), currentBitmap)
+                } else null
+            } else null
+        }
+        if (request != null) origins?.register(request.sourceUri, snapshot)
+        onDispose { if (request != null) origins?.remove(request.sourceUri, snapshot) }
+    }
     PreviewImage(bitmap, request?.audio == true,
-        modifier.size(if (request?.audio == true) 60.dp else 96.dp, 60.dp))
+        modifier.size(if (request?.audio == true) 60.dp else 96.dp, 60.dp).onGloballyPositioned { slot.coordinates = it })
 }
+
+private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }
 
 @Composable
 internal fun PreviewImage(bitmap: Bitmap?, audio: Boolean, modifier: Modifier = Modifier) {
@@ -55,7 +77,6 @@ internal fun PreviewImage(bitmap: Bitmap?, audio: Boolean, modifier: Modifier = 
         Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
             modifier = modifier.clip(shape).testTag(if (audio) "audio_cover" else "video_preview"))
     } else {
-        ZivLibraryTile(if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-            modifier.testTag("media_preview_placeholder"), cornerRadius = 12.dp)
+        Canvas(modifier.clip(shape).testTag("media_preview_placeholder")) { drawArtworkPlaceholder(audio, size) }
     }
 }

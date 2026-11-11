@@ -18,7 +18,7 @@ internal data class VideoFrame(val centerX: Float, val centerY: Float, val width
 /** Geometry is independent of playback resources: animation never requests a new Surface. */
 internal fun presentationFrame(windowWidth: Float, windowHeight: Float, aspect: Float, mini: VideoFrame,
     expansion: Float, rotation: Float, fill: Boolean = false, stretch: Boolean = false,
-    miniRotation: Float = 0f): VideoFrame {
+    miniRotation: Float = 0f, exactStart: Boolean = false, expandedScale: Float = 1f): VideoFrame {
     val ratio = aspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
     val progress = expansion.coerceIn(0f, 1f)
     val turn = rotationAxisSwap(rotation)
@@ -34,8 +34,9 @@ internal fun presentationFrame(windowWidth: Float, windowHeight: Float, aspect: 
     val miniHeight = if (miniSwapsAxes) min(mini.height / ratio, mini.width) else min(mini.width / ratio, mini.height)
     return VideoFrame(lerp(mini.centerX, windowWidth / 2f, progress),
         lerp(mini.centerY, windowHeight / 2f, progress),
-        lerp(miniHeight * ratio, if (stretch) width else scale * ratio, progress),
-        lerp(miniHeight, if (stretch) height else scale, progress), lerp(miniRotation, rotation, progress))
+        lerp(if (exactStart) mini.width else miniHeight * ratio, (if (stretch) width else scale * ratio) * expandedScale, progress),
+        lerp(if (exactStart) mini.height else miniHeight, (if (stretch) height else scale) * expandedScale, progress),
+        lerp(miniRotation, rotation, progress))
 }
 
 internal fun rotationAxisSwap(rotation: Float): Float =

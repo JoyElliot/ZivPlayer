@@ -89,7 +89,7 @@ fun MiniPlayer(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("mini_player"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (state.hasVideo && videoAnchor != null) videoAnchor() else MiniPlayerArtwork(state)
+            if (videoAnchor != null) videoAnchor() else MiniPlayerArtwork(state)
             Column(Modifier.weight(1f).padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)) {
                 ZivLibraryText(state.title.orEmpty(), maxLines = 1)
                 ZivLibraryText("${formatPlaybackTime(state.positionMs)} / ${state.durationMs?.let(::formatPlaybackTime) ?: "--:--"}", secondary = true, maxLines = 1)

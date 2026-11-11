@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -26,6 +27,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackService
+import io.github.joyelliot.zivplayer.platform.playback.VideoSurfaceRequests
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +56,8 @@ class PlaybackRegressionDeviceTest {
         activity.onNodeWithTag("app_video").performClick()
         activity.onNodeWithText(directory).performScrollTo().performClick()
         val row = activity.onNodeWithText(item.title).performScrollTo()
+        activity.waitUntil(20_000) { activity.onAllNodesWithTag("video_preview", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        capture("playback-regression-home-preview.png")
         val observations = mutableListOf<String>()
         var started = Long.MAX_VALUE
         var observedAudio = false
@@ -79,6 +83,12 @@ class PlaybackRegressionDeviceTest {
             activity.waitUntil(10_000) { activity.onAllNodesWithContentDescription(rotate).fetchSemanticsNodes().isNotEmpty() }
             observations += "expandedControlsMs=${SystemClock.elapsedRealtime() - started}"
             activity.waitUntil(10_000) { onMain { vm.controller.value?.isPlaying == true } }
+            activity.waitUntil(10_000) { onMain { VideoSurfaceRequests.renderedFrame.value?.matches(vm.playerState.value) == true } }
+            activity.onNodeWithTag("home_cover_opening").assertDoesNotExist()
+            val before = onMain { vm.controller.value!!.currentPosition }
+            SystemClock.sleep(600)
+            onMain { org.junit.Assert.assertTrue("Playback must advance after the cover handoff", vm.controller.value!!.currentPosition > before + 250) }
+            observations += "renderedAndAdvancingMs=${SystemClock.elapsedRealtime() - started}"
             onMain { assertFalse("A video must not temporarily be presented as audio", observedAudio) }
             if (InstrumentationRegistry.getArguments().getString("requireEarlyVideo") == "true") {
                 onMain { org.junit.Assert.assertTrue("Container geometry must reach the UI before playback readiness", observedVideoDuringLoading) }

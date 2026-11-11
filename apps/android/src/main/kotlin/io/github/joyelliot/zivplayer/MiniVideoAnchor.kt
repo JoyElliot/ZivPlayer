@@ -17,7 +17,7 @@ internal val LocalPlayerCanvasCoordinates = staticCompositionLocalOf<LayoutCoord
 
 /** Both docks report their bounds relative to the persistent logical canvas, including glass motion. */
 @Composable
-internal fun MiniVideoAnchor(style: ZivNavigationStyle, onFrame: (VideoFrame) -> Unit) {
+internal fun MiniVideoAnchor(style: ZivNavigationStyle, content: @Composable () -> Unit = {}, onFrame: (VideoFrame) -> Unit) {
     val root = LocalPlayerCanvasCoordinates.current
     var slot by remember { mutableStateOf<LayoutCoordinates?>(null) }
     fun report() {
@@ -32,5 +32,5 @@ internal fun MiniVideoAnchor(style: ZivNavigationStyle, onFrame: (VideoFrame) ->
         .onGloballyPositioned { slot = it; report() }
         // Include ancestor graphics-layer translation/scale, not just measured layout changes.
         // No debounce: the video must follow the glass spring while the navigation is held.
-        .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) { report() })
+        .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) { report() }) { content() }
 }

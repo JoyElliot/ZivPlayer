@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var manualPipRequested = false
     private var immediatePipAlignment by mutableStateOf(false)
     private var videoAlignedWithWindow = true
+    private var videoPresentationReady = false
     private var inPictureInPicture by mutableStateOf(false)
     private var playerVisible by mutableStateOf(false)
     private var playbackBrightness by mutableStateOf<Float?>(null)
@@ -210,6 +211,13 @@ class MainActivity : ComponentActivity() {
                 controller = playbackController.controller.value,
                 playerState = playbackController.playerState.value,
                 pendingPlayback = mediaSelection.pendingPlayback.value,
+                cancelledPlayback = mediaSelection.cancelledPlayback.value,
+                onVideoPresentationReady = {
+                    if (videoPresentationReady != it) {
+                        videoPresentationReady = it
+                        updatePipParameters()
+                    }
+                },
                 recentMedia = mediaSelection.recentMedia.value,
                 selectionNotice = mediaSelection.notice.value,
                 historyUnavailable = mediaSelection.historyUnavailable.value,
@@ -337,7 +345,7 @@ class MainActivity : ComponentActivity() {
         return PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 10_000).roundToInt(), 10_000)).setActions(listOf(action)).apply {
             videoBounds?.let(::setSourceRectHint)
             setAutoEnterEnabled(settings.loaded.value && settings.preferences.value.autoPictureInPicture &&
-                videoAlignedWithWindow && playerVisible && state.hasVideo && state.canRenderVideo && state.playWhenReady)
+                videoPresentationReady && videoAlignedWithWindow && playerVisible && state.hasVideo && state.canRenderVideo && state.playWhenReady)
             setSeamlessResizeEnabled(true)
         }.build()
     }
@@ -354,7 +362,7 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPip(showFailure: Boolean) {
         if (inPictureInPicture) return
-        if (!pipSupported() || !playbackController.playerState.value.let { it.hasVideo && it.canRenderVideo }) {
+        if (!pipSupported() || !videoPresentationReady || !playbackController.playerState.value.let { it.hasVideo && it.canRenderVideo }) {
             if (showFailure) Toast.makeText(this, R.string.app_pip_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
@@ -371,7 +379,7 @@ class MainActivity : ComponentActivity() {
         // Explicit entry supplies its own parameters, bypassing the normal publisher.
         // Invalidate even on failure so a later update can retry the current snapshot.
         publishedPipParameters = null
-        val accepted = pipSupported() && playbackController.playerState.value.hasVideo && playbackController.playerState.value.canRenderVideo &&
+        val accepted = pipSupported() && videoPresentationReady && playbackController.playerState.value.hasVideo && playbackController.playerState.value.canRenderVideo &&
             runCatching { enterPictureInPictureMode(pipParameters()) }.getOrDefault(false)
         pipEntryPending = accepted
         if (!accepted) { pipTransitioning = false; immediatePipAlignment = false }
@@ -380,7 +388,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (settings.loaded.value && settings.preferences.value.autoPictureInPicture && playerVisible &&
+        if (settings.loaded.value && settings.preferences.value.autoPictureInPicture && playerVisible && videoPresentationReady &&
             playbackController.playerState.value.let { it.playWhenReady && it.hasVideo && it.canRenderVideo }) {
             if (!videoAlignedWithWindow) {
                 // Home can stop the Compose frame clock before a spring completes. Submit PiP

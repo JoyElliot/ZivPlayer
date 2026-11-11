@@ -63,6 +63,7 @@ fun FullscreenPlayerScreen(
     drawBackground: Boolean = true,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     seekStepSeconds: Int = 5,
+    audioContent: (@Composable () -> Unit)? = null,
 ) {
     var controlsVisible by remember(state.playbackIdentity) { mutableStateOf(true) }
     var menuPage by remember(state.playbackIdentity) { mutableStateOf<PlayerQuickPage?>(null) }
@@ -118,7 +119,8 @@ fun FullscreenPlayerScreen(
             videoContent()
             val audioReady = state.hasMedia && state.isAudioOnly && state.playbackStatus in
                 listOf(PlayerPlaybackStatus.PLAYING, PlayerPlaybackStatus.PAUSED, PlayerPlaybackStatus.ENDED)
-            if (audioReady) {
+            if (audioReady && audioContent != null) audioContent()
+            if (audioReady && audioContent == null) {
                 Column(
                     Modifier
                         .align(Alignment.TopCenter)

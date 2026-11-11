@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -81,6 +82,8 @@ import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackStartContract
+import io.github.joyelliot.zivplayer.platform.playback.VideoSurfaceRequests
+import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -94,6 +97,7 @@ fun ZivPlayerApp(
     controller: MediaController? = null,
     playerState: PlayerUiState = PlayerUiState(),
     pendingPlayback: PendingMediaPlayback? = null,
+    cancelledPlayback: Long? = null,
     recentMedia: List<RecentMediaUiItem> = emptyList(),
     selectionNotice: MediaSelectionNotice? = null,
     historyUnavailable: Boolean = false,
@@ -137,6 +141,7 @@ fun ZivPlayerApp(
     pictureInPictureTransition: Boolean = false,
     pictureInPictureImmediateTransition: Boolean = false,
     onVideoBounds: (android.graphics.Rect) -> Unit = {},
+    onVideoPresentationReady: (Boolean) -> Unit = {},
     onFullscreenChange: (Boolean) -> Unit = {},
     onEnterPictureInPicture: () -> Unit = {},
     onCancelPictureInPicture: () -> Unit = {},
@@ -155,6 +160,19 @@ fun ZivPlayerApp(
     val presentationScope = rememberCoroutineScope()
     val presentation = remember { PlayerPresentationState(presentationScope, playerOpen && !openingPending) }
     var miniFrame by remember { mutableStateOf<VideoFrame?>(null) }
+    val previewOrigins = remember { HomePreviewOrigins() }
+    var coverOpening by remember { mutableStateOf<HomeCoverOpening?>(null) }
+    var selectedOpening by remember { mutableStateOf<HomeCoverOpening?>(null) }
+    var revealedVideo by remember { mutableStateOf<Triple<String?, Long, Int>?>(null) }
+    var selectedPreview by remember { mutableStateOf<MediaPreviewRequest?>(null) }
+    val renderedFrame by VideoSurfaceRequests.renderedFrame.collectAsState()
+    val videoReady = revealedVideo == playerState.videoIdentity() && selectedOpening?.accepts(playerState) != false
+    val currentPreview = selectedPreview?.takeIf { it.sourceUri == playerState.sourceUri }
+        ?: playerState.sourceUri?.let { MediaPreviewRequest(it, playerState.isAudioOnly) }
+    val audioArtwork = rememberMediaPreview(currentPreview?.takeIf { it.audio })
+    val openingArtwork = rememberMediaPreview(coverOpening?.origin?.request)
+    val waitingArtwork = rememberMediaPreview((selectedOpening?.origin?.request ?: currentPreview)?.takeIf { !it.audio }, active = !videoReady)
+    SideEffect { onVideoPresentationReady(playerState.hasVideo && videoReady) }
     val homePages = rememberHomePagerState()
     val destination = if (playerOpen) AppDestination.PLAYER else homeDestinations[homePages.selectedPage]
     var playerReturnDestination by rememberSaveable { mutableStateOf(AppDestination.VIDEO) }
@@ -176,6 +194,13 @@ fun ZivPlayerApp(
         homePages.navigate(homeDestinations.indexOf(page))
     }
     fun openPlayerFrom(page: AppDestination, sourceUri: String? = null, mediaId: String? = null, newSelection: Boolean = true) {
+        val origin = if (newSelection) previewOrigins.snapshot(sourceUri) else null
+        coverOpening = origin?.let { HomeCoverOpening(it, PlaybackRequestSequencer.current()) }
+        selectedOpening = coverOpening
+        if (origin != null) {
+            selectedPreview = origin.request
+            presentation.startFromOrigin()
+        }
         openingOrientation.open(sourceUri, mediaId, if (newSelection) playerState.playbackIdentity else null)
         collapseRequested = false
         if (!playerOpen) playerReturnDestination = page
@@ -186,7 +211,14 @@ fun ZivPlayerApp(
         if (!openingPending) presentation.animateTo(true)
     }
     fun openPlayer() = openPlayerFrom(homeDestinations[homePages.selectedPage], playerState.sourceUri, playerState.mediaId, newSelection = false)
+    fun selectFromHome(page: AppDestination, uri: String?, mediaId: String? = null, action: () -> Unit) {
+        openPlayerFrom(page, uri, mediaId)
+        action()
+        coverOpening = coverOpening?.let { it.copy(requestSequence = PlaybackRequestSequencer.current().takeIf { sequence -> sequence > it.afterSequence }) }
+        selectedOpening = coverOpening
+    }
     fun leavePlayer() {
+        if (presentation.atExpanded) coverOpening = null
         onCancelPictureInPicture()
         showQueue = false
         homePages.snapToPage(homeDestinations.indexOf(playerReturnDestination))
@@ -199,6 +231,7 @@ fun ZivPlayerApp(
     }
     LaunchedEffect(pictureInPicture, pictureInPictureTransition) {
         if (pictureInPicture || pictureInPictureTransition) {
+            coverOpening = null
             collapseRequested = false
             playerOpen = true
             openingPending = false
@@ -222,6 +255,30 @@ fun ZivPlayerApp(
     // FILE_LOADED/READY can precede the first complete native track snapshot. Only positive
     // audio discovery without a video track proves that waiting for video dimensions is futile.
     val preparedAudioOnly = !playerState.hasVideo && playerState.tracks.any { it.kind == PlayerTrackKind.AUDIO }
+    LaunchedEffect(renderedFrame, playerState.videoIdentity(), selectedOpening) {
+        if (selectedOpening?.accepts(playerState) != false &&
+            renderedFrame?.let { VideoSurfaceRequests.isCurrent(it.surfaceToken) && it.matches(playerState) } == true) {
+            revealedVideo = playerState.videoIdentity()
+        }
+        if (selectedOpening?.let { it.superseded(playerState) || it.accepts(playerState) &&
+                (playerState.isAudioOnly || revealedVideo == playerState.videoIdentity()) } == true) selectedOpening = null
+    }
+    LaunchedEffect(coverOpening, playerState.playbackIdentity, playerState.playbackStatus,
+        playerState.playbackRequestSequence, playerState.isAudioOnly, videoReady,
+        presentation.atExpanded, presentation.atMini, playerOpen) {
+        val opening = coverOpening ?: return@LaunchedEffect
+        if (!playerOpen && presentation.atMini) {
+            coverOpening = null
+        } else if (opening.accepts(playerState)) {
+            val ready = playerState.isAudioOnly || playerState.playbackStatus in
+                listOf(PlayerPlaybackStatus.ERROR, PlayerPlaybackStatus.ENDED, PlayerPlaybackStatus.STOPPED) ||
+                videoReady
+            if (presentation.atExpanded && ready) coverOpening = null
+        } else if (opening.superseded(playerState)) {
+            // Automatic next/repeat or a replacement request must not retain the previous cover.
+            coverOpening = null
+        }
+    }
     LaunchedEffect(playerOpen, openingOrientation.epoch, playerState.playbackIdentity,
         playerState.sourceUri, playerState.mediaId, playerState.orientationAspectRatio, playerState.playbackStatus,
         preparedAudioOnly, rotationBasis, pictureInPicture) {
@@ -235,14 +292,21 @@ fun ZivPlayerApp(
             }
         }
     }
-    LaunchedEffect(selectionNotice) {
-        if (openingPending && selectionNotice in listOf(MediaSelectionNotice.OPEN_FAILED,
-                MediaSelectionNotice.RECENT_ACCESS_LOST, MediaSelectionNotice.QUEUE_TOO_LARGE)) leavePlayer()
+    LaunchedEffect(selectionNotice, cancelledPlayback) {
+        val cancelled = cancelledPlayback != null && cancelledPlayback == (selectedOpening ?: coverOpening)?.requestSequence
+        if (cancelled || (openingPending || coverOpening != null || selectedOpening != null) &&
+            selectionNotice in listOf(MediaSelectionNotice.OPEN_FAILED, MediaSelectionNotice.RECENT_ACCESS_LOST, MediaSelectionNotice.QUEUE_TOO_LARGE)) {
+            selectedOpening = null
+            leavePlayer()
+        }
     }
     LaunchedEffect(rotationActive) {
         // The Activity can cancel a pending SAF/session request on stop without an error notice.
         // Close its waiting presentation too, so returning does not leave an invisible input shield.
-        if (!rotationActive && openingPending && !pictureInPicture && !pictureInPictureTransition) leavePlayer()
+        if (!rotationActive && (openingPending || coverOpening != null) && !pictureInPicture && !pictureInPictureTransition) {
+            selectedOpening = null
+            leavePlayer()
+        }
     }
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -413,7 +477,9 @@ fun ZivPlayerApp(
                                     onSelect = { index -> selectHome(homeDestinations[index]) },
                                     nowPlaying = if (playerState.hasMedia) ({ MiniPlayer(playerState, ::openPlayer, onPlayPause,
                                         Modifier.playerExpansionDrag(presentation, travel, ::settlePresentation), videoAnchor = {
-                                            MiniVideoAnchor(navigationStyle) { miniFrame = it }
+                                            MiniVideoAnchor(navigationStyle, content = {
+                                                if (!playerState.hasVideo) PreviewImage(audioArtwork, playerState.isAudioOnly, Modifier.fillMaxSize())
+                                            }) { miniFrame = it }
                                         }) }) else null,
                                     nowPlayingProgress = playerState.durationMs?.takeIf { it > 0 }?.let { playerState.timelineProgress },
                                 )
@@ -429,8 +495,8 @@ fun ZivPlayerApp(
                                                     message = library?.message?.value ?: selectionNotice?.toUserMessage(), onAddFolder = { openFolder.launch(Unit) },
                                                     onScan = { library?.scan(it) }, onCancelScan = { library?.cancelScan() },
                                                     onRemoveFolder = { library?.removeFolder(it) }, onFavorite = { library?.setFavorite(it) }, onHidden = { library?.setHidden(it) },
-                                                    onOpen = { item -> openPlayerFrom(pageDestination, item.sourceUri.value); onDocumentSelected(OpenMediaDocumentResult(Uri.parse(item.sourceUri.value), 0)) },
-                                                    onOpenQueue = { items, index -> openPlayerFrom(pageDestination, items.getOrNull(index)?.sourceUri?.value); onLibraryPlaylist(items, index) },
+                                                    onOpen = { item -> selectFromHome(pageDestination, item.sourceUri.value) { onDocumentSelected(OpenMediaDocumentResult(Uri.parse(item.sourceUri.value), 0)) } },
+                                                    onOpenQueue = { items, index -> selectFromHome(pageDestination, items.getOrNull(index)?.sourceUri?.value) { onLibraryPlaylist(items, index) } },
                                                     onOpenFile = { openMedia.launch(arrayOf(if (pageDestination == AppDestination.AUDIO) "audio/*" else "video/*")) },
                                                     onHistory = { selectHome(AppDestination.QUEUE) },
                                                     onSettings = { selectHome(AppDestination.SETTINGS) },
@@ -438,15 +504,17 @@ fun ZivPlayerApp(
                                                     foldersLoaded = library?.foldersLoaded?.value ?: true,
                                                     bottomPadding = bottomPadding,
                                                     mediaKind = if (pageDestination == AppDestination.AUDIO) LibraryMediaKind.AUDIO else LibraryMediaKind.VIDEO,
-                                                    mediaPreview = { MediaPreview(it.previewRequest()) },
+                                                    mediaPreview = { MediaPreview(it.previewRequest(), origins = previewOrigins.takeIf { page == homePages.selectedPage },
+                                                        active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage) },
                                                     active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                                 )
                                             }
                                             AppDestination.QUEUE -> PlaybackQueueScreen(playerState, recentMedia, onSelectQueueItem,
-                                                { openPlayerFrom(pageDestination, mediaId = it); onOpenRecent(it) }, onForgetRecent,
+                                                { selectFromHome(pageDestination, recentMedia.firstOrNull { item -> item.mediaId == it }?.sourceUri, mediaId = it) { onOpenRecent(it) } }, onForgetRecent,
                                                 selectionNotice?.toUserMessage() ?: if (historyUnavailable) stringResource(R.string.media_history_unavailable) else null,
                                                 bottomPadding = bottomPadding, active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
-                                                historyPreview = { MediaPreview(it.previewRequest()) })
+                                                historyPreview = { MediaPreview(it.previewRequest(), origins = previewOrigins.takeIf { page == homePages.selectedPage },
+                                                    active = homeInteractive && page == homePages.selectedPage) })
                                             AppDestination.SETTINGS -> SettingsScreen(
                                                 message = configurationMessage ?: settings?.message?.value,
                                                 onOpenPage = {
@@ -512,14 +580,17 @@ fun ZivPlayerApp(
                         }
                         val rotationAtZero by remember(rotationState) { derivedStateOf { rotationState.value == 0f } }
                         val logicalWindow = IntSize(canvas.width, canvas.height)
-                        val anchor = miniFrame ?: VideoFrame(window.width * 0.15f, window.height * 0.85f, 56f, 36f)
+                        val opening = coverOpening
+                        val anchor = opening?.origin?.frame ?: miniFrame ?: VideoFrame(window.width * 0.15f, window.height * 0.85f, 56f, 36f)
                         val fit = preferences.options.videoFit
-                        val aspect = playerState.videoAspectRatio
-                        val frame = remember(canvas.width, canvas.height, aspect, anchor, progress, rotation, fit, pictureInPicture) {
+                        val audio = opening?.origin?.request?.audio ?: playerState.isAudioOnly
+                        val aspect = if (audio) 1f else playerState.videoAspectRatio
+                        val frame = remember(canvas.width, canvas.height, aspect, anchor, progress, rotation, fit, pictureInPicture, opening != null, audio) {
                             { presentationFrame(canvas.width.toFloat(), canvas.height.toFloat(), aspect,
                                 anchor, progress(), rotation(),
-                                fill = fit == VideoFit.FILL && !pictureInPicture,
-                                stretch = fit == VideoFit.STRETCH && !pictureInPicture) }
+                                fill = fit == VideoFit.FILL && !pictureInPicture && !audio,
+                                stretch = fit == VideoFit.STRETCH && !pictureInPicture && !audio,
+                                exactStart = opening != null || audio, expandedScale = if (audio) 0.78f else 1f) }
                         }
                         val controlInsets = playerControlInsets(layoutRotation, rotationBasis, canvas)
                         SideEffect {
@@ -536,7 +607,7 @@ fun ZivPlayerApp(
                         }
                         if (playerState.hasMedia) {
                             PersistentVideoStage(controller, playerState.canRenderVideo, playerState.videoAspectRatio,
-                                logicalWindow, frame, progress, visible = playerState.hasVideo && (expanded || !settingsPages.canPop),
+                                logicalWindow, frame, progress, visible = opening == null && videoReady && playerState.hasVideo && (expanded || !settingsPages.canPop),
                                 miniCornerRadius = if (navigationStyle == ZivNavigationStyle.LIQUID_GLASS) 12.dp else 8.dp,
                                 useSurfaceView = preferDirectVideoOutput(pictureInPicture, pictureInPictureTransition,
                                     playerOpen, presentation.atExpanded, presentation.dragging, rotationAtTarget,
@@ -544,8 +615,15 @@ fun ZivPlayerApp(
                                 options = preferences.options,
                                 onBounds = onVideoBounds)
                             if (!pictureInPicture && (expanded || !settingsPages.canPop) &&
-                                (!showsControls || presentation.dragging) && playerState.hasVideo)
+                                (!showsControls || presentation.dragging) && playerState.hasVideo && opening == null)
                                 VideoExpansionTouchTarget(frame, presentation, travel, ::openPlayer, ::settlePresentation)
+                        }
+                        if (opening != null) {
+                            PlayerArtworkStage(opening.origin.bitmap ?: openingArtwork, audio, frame, progress, "home_cover_opening")
+                        } else if (playerState.isAudioOnly && expanded && !pictureInPicture) {
+                            PlayerArtworkStage(audioArtwork, true, frame, progress, "player_audio_artwork")
+                        } else if (!videoReady && playerState.hasVideo && (expanded || !settingsPages.canPop)) {
+                            PlayerArtworkStage(selectedOpening?.origin?.bitmap ?: waitingArtwork, false, frame, progress, "video_waiting_artwork")
                         }
                         RotatingPlayerViewport(rotation, layoutRotation, Modifier
                             .then(if (!showsControls || presentation.dragging) Modifier.clearAndSetSemantics { } else Modifier)
@@ -562,6 +640,7 @@ fun ZivPlayerApp(
                                 onBeginTemporarySpeed, onTemporarySpeedChange, onEndTemporarySpeed, videoOptions, selectVideoFit,
                                 interactionEnabled = interactionEnabled && showsControls && !presentation.dragging,
                                 drawBackground = false,
+                                audioContent = {},
                                 contentInsets = controlInsets,
                                 onSeekPreviewTo = onSeekPreviewTo, onSeekPreviewFinished = onSeekPreviewFinished,
                                 canPrevious = playerState.canPrevious, canNext = playerState.canNext, onPrevious = onPrevious, onNext = onNext,

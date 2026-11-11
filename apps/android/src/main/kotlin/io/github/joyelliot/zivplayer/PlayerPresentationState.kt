@@ -30,6 +30,13 @@ internal class PlayerPresentationState(private val scope: CoroutineScope, initia
     // This is a motion policy, not observable UI state. The stage updates it at angle endpoints.
     var turnsDuringExpansion = false
 
+    fun startFromOrigin() {
+        animation?.cancel()
+        dragging = false
+        velocity = 0f
+        progress = 0f
+    }
+
     fun animateTo(expanded: Boolean, initialVelocity: Float = velocity, rotating: Boolean = turnsDuringExpansion) {
         animation?.cancel()
         dragging = false

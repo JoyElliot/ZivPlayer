@@ -7,6 +7,23 @@ import org.junit.Test
 
 class PlayerPresentationGeometryTest {
     private val mini = VideoFrame(60f, 740f, 56f, 36f)
+    @Test fun coverOpeningStartsAtExactCroppedTileAndEndsAtVideoFrame() {
+        val cover = VideoFrame(72f, 214f, 96f, 60f)
+        for (aspect in listOf(16f / 9, 9f / 16, 1f)) for (angle in listOf(0f, 90f)) {
+            assertEquals(cover, presentationFrame(400f, 800f, aspect, cover, 0f, angle, exactStart = true))
+            val full = presentationFrame(400f, 800f, aspect, cover, 1f, angle, exactStart = true)
+            assertEquals(presentationFrame(400f, 800f, aspect, mini, 1f, angle), full)
+            val halfway = presentationFrame(400f, 800f, aspect, cover, 0.5f, angle, exactStart = true)
+            assertEquals((cover.centerY + full.centerY) / 2, halfway.centerY, 0.001f)
+        }
+    }
+
+    @Test fun audioArtworkFitsInsideTheFullscreenCanvas() {
+        val cover = VideoFrame(50f, 120f, 60f, 60f)
+        val full = presentationFrame(400f, 800f, 1f, cover, 1f, 0f, exactStart = true, expandedScale = 0.78f)
+        assertEquals(312f, full.width, 0.001f)
+        assertEquals(full.width, full.height, 0.001f)
+    }
     @Test fun endpointsPreserveAspectAndRotateIntoLandscapeBounds() {
         val collapsed = presentationFrame(400f, 800f, 16f / 9, mini, 0f, 90f)
         assertEquals(60f, collapsed.centerX)

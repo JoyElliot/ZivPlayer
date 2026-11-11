@@ -55,6 +55,8 @@ class MediaSelectionViewModel(
 
     private val mutablePendingPlayback = mutableStateOf<PendingMediaPlayback?>(null)
     val pendingPlayback: State<PendingMediaPlayback?> = mutablePendingPlayback
+    private val mutableCancelledPlayback = mutableStateOf<Long?>(null)
+    val cancelledPlayback: State<Long?> = mutableCancelledPlayback
 
     private val mutableRecentMedia = mutableStateOf<List<RecentMediaUiItem>>(emptyList())
     val recentMedia: State<List<RecentMediaUiItem>> = mutableRecentMedia
@@ -249,6 +251,7 @@ class MediaSelectionViewModel(
     /** Gives an explicit transport action priority over an in-flight auto-play request. */
     fun cancelPendingPlayback() {
         val requestId = playbackRequestId ?: return
+        mutableCancelledPlayback.value = requestId
         if (requestId == latestRequestId) latestRequestId = PlaybackRequestSequencer.invalidate()
         mediaOperationJob?.cancel()
         mediaOperationJob = null
@@ -263,6 +266,7 @@ class MediaSelectionViewModel(
     }
 
     private fun beginMediaOperation(): Long {
+        playbackRequestId?.let { mutableCancelledPlayback.value = it }
         val requestId = PlaybackRequestSequencer.next()
         latestRequestId = requestId
         mediaOperationJob?.cancel()
