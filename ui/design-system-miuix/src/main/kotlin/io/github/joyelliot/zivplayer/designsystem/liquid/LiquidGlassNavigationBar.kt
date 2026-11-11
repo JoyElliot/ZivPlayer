@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
@@ -167,6 +168,7 @@ internal fun LiquidGlassNavigationBar(
     isBlurActive: Boolean,
     modifier: Modifier = Modifier,
     motion: LiquidNavigationMotion? = null,
+    freezeBackdropMotion: Boolean = false,
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val pillShape = remember { CircleShape }
@@ -373,10 +375,13 @@ internal fun LiquidGlassNavigationBar(
     // Both highlights share one sensor listener. Reading the State inside drawBackdrop invalidates
     // drawing directly, without recomposing the complete navigation bar for every tilt sample.
     val deviceTiltState = if (isBlurActive && backdrop != null) rememberDeviceTilt() else null
+    val frozenTilt = remember(freezeBackdropMotion, deviceTiltState) {
+        if (freezeBackdropMotion) Snapshot.withoutReadObservation { deviceTiltState?.value } else null
+    }
     val baseHighlightState = if (deviceTiltState != null) {
-        remember(deviceTiltState) {
+        remember(deviceTiltState, frozenTilt) {
             derivedStateOf {
-                val tilt = deviceTiltState.value
+                val tilt = frozenTilt ?: deviceTiltState.value
                 gravityRotatedHighlight(
                     base = iosIndicatorSpecular,
                     gravityX = tilt.gravityX,
@@ -389,9 +394,9 @@ internal fun LiquidGlassNavigationBar(
         null
     }
     val pillHighlightState = if (deviceTiltState != null) {
-        remember(deviceTiltState) {
+        remember(deviceTiltState, frozenTilt) {
             derivedStateOf {
-                val tilt = deviceTiltState.value
+                val tilt = frozenTilt ?: deviceTiltState.value
                 gravityRotatedHighlight(
                     base = iosIndicatorSpecular,
                     gravityX = tilt.gravityX,

@@ -27,7 +27,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ZivGlassNavigationBar(items: List<ZivNavigationItem>, selectedIndex: Int, onSelect: (Int) -> Unit,
-    nowPlaying: (@Composable () -> Unit)? = null, nowPlayingProgress: Float? = null) {
+    nowPlaying: (@Composable () -> Unit)? = null, nowPlayingProgress: Float? = null, freezeBackdropMotion: Boolean = false) {
     require(items.isNotEmpty() && selectedIndex in items.indices)
     val backdrop = LocalHomeBackdrop.current
     val motion = remember { LiquidNavigationMotion() }
@@ -68,6 +68,7 @@ internal fun ZivGlassNavigationBar(items: List<ZivNavigationItem>, selectedIndex
             }
             io.github.joyelliot.zivplayer.designsystem.liquid.LiquidGlassNavigationBar(
                 items, selectedIndex, onSelect, backdrop, isBlurActive = backdrop != null, motion = motion,
+                freezeBackdropMotion = freezeBackdropMotion,
             )
         }
     }

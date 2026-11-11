@@ -5,6 +5,7 @@ package io.github.joyelliot.zivplayer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,6 +25,7 @@ class HomeCoverOpeningInteractionTest {
     private var source = "fixture:cover"
     private var landscape by mutableStateOf(false)
     private lateinit var host: ComponentActivity
+    private lateinit var homeRowBounds: Rect
 
     private fun open(audio: Boolean = false) {
         source = if (audio) "content://io.github.joyelliot.zivplayer.test.fixtures/covered-audio.mp3" else "fixture:cover"
@@ -40,6 +42,7 @@ class HomeCoverOpeningInteractionTest {
         compose.onNodeWithTag("app_queue").performClick()
         if (audio) compose.waitUntil(10_000) { compose.onAllNodesWithTag("audio_cover", true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        homeRowBounds = compose.onNodeWithTag("history_cover").fetchSemanticsNode().boundsInRoot
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("history_cover").performClick()
         compose.mainClock.advanceTimeBy(16)
@@ -89,6 +92,19 @@ class HomeCoverOpeningInteractionTest {
         compose.onNodeWithTag("history_cover").assertIsDisplayed()
         compose.onNodeWithTag("app_audio").performClick()
         compose.onNodeWithTag("app_audio").assertIsSelected()
+    }
+
+    @Test fun cancellingAnOpeningCannotClickThroughTheOpaqueFrame() {
+        open()
+        compose.mainClock.advanceTimeBy(96)
+        compose.runOnIdle { host.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(96)
+        compose.onNodeWithTag("home_cover_opening").assertExists()
+        val originalRequest = sequence
+        compose.onRoot().performTouchInput { click(homeRowBounds.center) }
+        compose.runOnIdle { assertEquals(originalRequest, sequence) }
+        finishOpening()
+        compose.onNodeWithTag("history_cover").assertIsDisplayed()
     }
 
     @Test fun returningWhileWaitingDoesNotRevealUnrenderedVideo() {

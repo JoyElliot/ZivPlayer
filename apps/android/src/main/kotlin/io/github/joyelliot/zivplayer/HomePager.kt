@@ -81,7 +81,9 @@ internal class HomePagerState(val pager: PagerState, private val scope: Coroutin
         navigation = null
         requestedPage = null
         // Queue positioning in the next measure; opening/closing the player cannot cancel this with an effect.
-        pager.requestScrollToPage(page)
+        if (pager.currentPage != page || pager.currentPageOffsetFraction != 0f || pager.isScrollInProgress) {
+            pager.requestScrollToPage(page)
+        }
     }
 
     fun resumePendingNavigation() { if (navigation == null) requestedPage?.let(::navigate) }

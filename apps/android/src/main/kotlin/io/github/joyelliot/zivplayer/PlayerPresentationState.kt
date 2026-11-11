@@ -3,8 +3,10 @@
 package io.github.joyelliot.zivplayer
 
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,12 +39,14 @@ internal class PlayerPresentationState(private val scope: CoroutineScope, initia
         progress = 0f
     }
 
-    fun animateTo(expanded: Boolean, initialVelocity: Float = velocity, rotating: Boolean = turnsDuringExpansion) {
+    fun animateTo(expanded: Boolean, initialVelocity: Float = velocity, rotating: Boolean = turnsDuringExpansion,
+        fromHomeCover: Boolean = false) {
         animation?.cancel()
         dragging = false
         animation = scope.launch {
-            AnimationState(progress, initialVelocity.coerceIn(-4f, 4f)).animateTo(if (expanded) 1f else 0f,
-                spring(dampingRatio = 1f, stiffness = if (rotating) 260f else 420f, visibilityThreshold = 0.001f)) {
+            val motion = if (fromHomeCover) tween<Float>(380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
+                else spring(dampingRatio = 1f, stiffness = if (rotating) 260f else 420f, visibilityThreshold = 0.001f)
+            AnimationState(progress, initialVelocity.coerceIn(-4f, 4f)).animateTo(if (expanded) 1f else 0f, motion) {
                 progress = value.coerceIn(0f, 1f)
                 this@PlayerPresentationState.velocity = this.velocity
             }

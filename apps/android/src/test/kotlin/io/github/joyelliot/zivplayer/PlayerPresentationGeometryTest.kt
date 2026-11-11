@@ -14,7 +14,7 @@ class PlayerPresentationGeometryTest {
         assertEquals(VideoFrame(200f, 400f, 400f, 800f), full)
         assertEquals(0f, homeCoverFrame(400f, 800f, cover, 0.5f).rotation)
         assertEquals(1f, homeCoverOpacity(0f))
-        assertEquals(0f, homeCoverOpacity(0.8f))
+        assertEquals(0f, homeCoverOpacity(0.18f))
         assertEquals(0f, homeCoverOpacity(1f))
     }
     @Test fun coverOpeningStartsAtExactCroppedTileAndEndsAtVideoFrame() {

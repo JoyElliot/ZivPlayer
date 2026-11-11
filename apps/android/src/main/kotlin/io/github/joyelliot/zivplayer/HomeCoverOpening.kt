@@ -17,7 +17,10 @@ internal class HomePreviewOrigins {
     fun snapshot(uri: String?): HomePreviewOrigin? = uri?.let { sources[it]?.invoke() }
 }
 
-internal data class HomeCoverOpening(val origin: HomePreviewOrigin, val afterSequence: Long, val requestSequence: Long? = null) {
+internal data class HomeOpeningDock(val state: PlayerUiState, val artwork: Bitmap?)
+
+internal data class HomeCoverOpening(val origin: HomePreviewOrigin, val afterSequence: Long,
+    val requestSequence: Long? = null, val dock: HomeOpeningDock? = null) {
     fun accepts(state: PlayerUiState): Boolean = state.sourceUri == origin.request.sourceUri &&
         state.playbackRequestSequence > afterSequence && (requestSequence == null || state.playbackRequestSequence == requestSequence)
     fun superseded(state: PlayerUiState): Boolean = state.playbackRequestSequence > afterSequence && !accepts(state)

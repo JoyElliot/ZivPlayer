@@ -46,7 +46,7 @@ internal fun rotationAxisSwap(rotation: Float): Float =
 internal fun homeCoverFrame(width: Float, height: Float, origin: VideoFrame, progress: Float): VideoFrame =
     presentationFrame(width, height, 1f, origin, progress, 0f, stretch = true, exactStart = true)
 
-internal fun homeCoverOpacity(progress: Float): Float = (1f - progress / 0.8f).coerceIn(0f, 1f)
+internal fun homeCoverOpacity(progress: Float): Float = (1f - progress / 0.18f).coerceIn(0f, 1f)
 
 internal fun settleExpanded(progress: Float, upwardVelocity: Float): Boolean = when {
     upwardVelocity > 700f -> true

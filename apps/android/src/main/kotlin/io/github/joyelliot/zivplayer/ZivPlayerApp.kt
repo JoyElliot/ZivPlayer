@@ -184,7 +184,8 @@ fun ZivPlayerApp(
     val expanded = playerOpen || collapseRequested || pictureInPicture || presentation.hasVisibleFrame
     // The visible home is usable before WM acknowledges the return direction. Keep that
     // acknowledgement in expanded/collapseRequested solely for the window handoff lifecycle.
-    val homeInteractive = !playerOpen && !pictureInPicture && !pictureInPictureTransition && presentation.homeExposed
+    val homeInteractive = !playerOpen && !pictureInPicture && !pictureInPictureTransition && presentation.homeExposed &&
+        coverOpening?.origin?.request?.audio != false
     val pageState = rememberSaveableStateHolder()
     val libraryBackHandlers = remember { mutableStateMapOf<AppDestination, (() -> Unit)?>() }
     val libraryBack = libraryBackHandlers[destination]
@@ -195,7 +196,8 @@ fun ZivPlayerApp(
     fun openPlayerFrom(page: AppDestination, sourceUri: String? = null, mediaId: String? = null,
         newSelection: Boolean = true, directlyFromHome: Boolean = false) {
         val origin = if (newSelection) previewOrigins.snapshot(sourceUri) else null
-        coverOpening = origin?.let { HomeCoverOpening(it, PlaybackRequestSequencer.current()) }
+        coverOpening = origin?.let { HomeCoverOpening(it, PlaybackRequestSequencer.current(),
+            dock = if (it.request.audio) null else HomeOpeningDock(playerState, audioArtwork)) }
         selectedOpening = coverOpening
         if (origin != null) {
             selectedPreview = origin.request
@@ -210,7 +212,8 @@ fun ZivPlayerApp(
         playerOpen = true
         openingTarget = null
         openingPending = presentation.atMini && !directlyFromHome
-        if (!openingPending) presentation.animateTo(true, rotating = !directlyFromHome && fullscreen)
+        if (!openingPending) presentation.animateTo(true, rotating = !directlyFromHome && fullscreen,
+            fromHomeCover = directlyFromHome && origin?.request?.audio == false)
     }
     fun openPlayer() = openPlayerFrom(homeDestinations[homePages.selectedPage], playerState.sourceUri, playerState.mediaId, newSelection = false)
     fun selectFromHome(page: AppDestination, uri: String?, mediaId: String? = null, action: () -> Unit) {
@@ -467,6 +470,9 @@ fun ZivPlayerApp(
                         playerOpen = open
                         if (!open) showQueue = false
                     }
+                    val frozenDock = coverOpening?.dock
+                    val dockState = frozenDock?.state ?: playerState
+                    val dockArtwork = if (frozenDock != null) frozenDock.artwork else audioArtwork
                     Box(Modifier.fillMaxSize()
                         .then(if (!homeInteractive) Modifier.clearAndSetSemantics { } else Modifier)) {
                         ZivPageStack(settingsPages, root = {
@@ -480,13 +486,14 @@ fun ZivPlayerApp(
                                     ),
                                     selectedIndex = homePages.selectedPage,
                                     onSelect = { index -> selectHome(homeDestinations[index]) },
-                                    nowPlaying = if (playerState.hasMedia) ({ MiniPlayer(playerState, ::openPlayer, onPlayPause,
+                                    nowPlaying = if (dockState.hasMedia) ({ MiniPlayer(dockState, ::openPlayer, onPlayPause,
                                         Modifier.playerExpansionDrag(presentation, travel, ::settlePresentation), videoAnchor = {
                                             MiniVideoAnchor(navigationStyle, content = {
-                                                if (!playerState.hasVideo) PreviewImage(audioArtwork, playerState.isAudioOnly, Modifier.fillMaxSize())
+                                                if (!dockState.hasVideo) PreviewImage(dockArtwork, dockState.isAudioOnly, Modifier.fillMaxSize())
                                             }) { miniFrame = it }
                                         }) }) else null,
-                                    nowPlayingProgress = playerState.durationMs?.takeIf { it > 0 }?.let { playerState.timelineProgress },
+                                    nowPlayingProgress = dockState.durationMs?.takeIf { it > 0 }?.let { dockState.timelineProgress },
+                                    freezeBackdropMotion = frozenDock != null,
                                 )
                             }) { bottomPadding ->
                                 HomePager(homePages) { page ->
@@ -514,7 +521,7 @@ fun ZivPlayerApp(
                                                     active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                                 )
                                             }
-                                            AppDestination.QUEUE -> PlaybackQueueScreen(playerState, recentMedia, onSelectQueueItem,
+                                            AppDestination.QUEUE -> PlaybackQueueScreen(dockState, recentMedia, onSelectQueueItem,
                                                 { selectFromHome(pageDestination, recentMedia.firstOrNull { item -> item.mediaId == it }?.sourceUri, mediaId = it) { onOpenRecent(it) } }, onForgetRecent,
                                                 selectionNotice?.toUserMessage() ?: if (historyUnavailable) stringResource(R.string.media_history_unavailable) else null,
                                                 bottomPadding = bottomPadding, active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
@@ -551,7 +558,8 @@ fun ZivPlayerApp(
                         })
                     }
                     Box(Modifier.matchParentSize().graphicsLayer {
-                        alpha = if (coverOpening?.origin?.request?.audio == false) 1f - homeCoverOpacity(progress()) else progress()
+                        // The expanding black frame supplies the home-video background until its endpoint.
+                        alpha = if (coverOpening?.origin?.request?.audio == false) 0f else progress()
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     }.background(Color.Black)
                         .then(if (!homeInteractive) Modifier.pointerInput(Unit) {
@@ -611,8 +619,18 @@ fun ZivPlayerApp(
                             }
                         }
                         if (playerState.hasMedia) {
+                            // Prepare the one existing video output at its destination while the cover hides it.
+                            // Hidden video must not follow every cover-animation frame or publish moving PiP bounds.
+                            val videoFrame = remember(opening, frame, canvas, aspect, anchor, fit, rotation, pictureInPicture) {
+                                if (opening?.origin?.request?.audio == false) {
+                                    { presentationFrame(canvas.width.toFloat(), canvas.height.toFloat(), aspect,
+                                        anchor, 1f, rotation(), fill = fit == VideoFit.FILL && !pictureInPicture,
+                                        stretch = fit == VideoFit.STRETCH && !pictureInPicture) }
+                                } else frame
+                            }
+                            val videoProgress = if (opening?.origin?.request?.audio == false) ({ 1f }) else progress
                             PersistentVideoStage(controller, playerState.canRenderVideo, playerState.videoAspectRatio,
-                                logicalWindow, frame, progress, visible = opening == null && videoReady && playerState.hasVideo && (expanded || !settingsPages.canPop),
+                                logicalWindow, videoFrame, videoProgress, visible = opening == null && videoReady && playerState.hasVideo && (expanded || !settingsPages.canPop),
                                 miniCornerRadius = if (navigationStyle == ZivNavigationStyle.LIQUID_GLASS) 12.dp else 8.dp,
                                 useSurfaceView = preferDirectVideoOutput(pictureInPicture, pictureInPictureTransition,
                                     playerOpen, presentation.atExpanded, presentation.dragging, rotationAtTarget,
@@ -629,8 +647,9 @@ fun ZivPlayerApp(
                                     { homeCoverFrame(canvas.width.toFloat(), canvas.height.toFloat(), opening.origin.frame, progress()) }
                                 }
                             }
-                            PlayerArtworkStage(opening.origin.bitmap, audio, coverFrame, progress, "home_cover_opening",
-                                opacity = { if (audio) 1f else homeCoverOpacity(progress()) })
+                            if (audio) PlayerArtworkStage(opening.origin.bitmap, true, coverFrame, progress, "home_cover_opening")
+                            else HomeVideoOpeningStage(opening.origin.bitmap, opening.origin.frame, coverFrame, progress,
+                                windowRotation = canvas.compensation)
                         } else if (playerState.isAudioOnly && expanded && !pictureInPicture) {
                             PlayerArtworkStage(audioArtwork, true, frame, progress, "player_audio_artwork")
                         } else if (!videoReady && playerState.hasVideo && !expanded && !settingsPages.canPop) {

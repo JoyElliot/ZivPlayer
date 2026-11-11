@@ -105,10 +105,10 @@ data class ZivNavigationItem(val label: String, val icon: ZivPlaybackIcon, val t
 
 @Composable
 fun ZivNavigationBar(items: List<ZivNavigationItem>, selectedIndex: Int, onSelect: (Int) -> Unit,
-    nowPlaying: (@Composable () -> Unit)? = null, nowPlayingProgress: Float? = null) {
+    nowPlaying: (@Composable () -> Unit)? = null, nowPlayingProgress: Float? = null, freezeBackdropMotion: Boolean = false) {
     require(items.isNotEmpty() && selectedIndex in items.indices)
     when (LocalNavigationStyle.current) {
-        ZivNavigationStyle.LIQUID_GLASS -> ZivGlassNavigationBar(items, selectedIndex, onSelect, nowPlaying, nowPlayingProgress)
+        ZivNavigationStyle.LIQUID_GLASS -> ZivGlassNavigationBar(items, selectedIndex, onSelect, nowPlaying, nowPlayingProgress, freezeBackdropMotion)
         ZivNavigationStyle.SIMPLE -> SimpleNavigationBar(items, selectedIndex, onSelect, nowPlaying, nowPlayingProgress)
     }
 }
