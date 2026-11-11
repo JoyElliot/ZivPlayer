@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerOpeningOrientationTest {
+    @Test fun homepagePreservesEntryDirectionBeforeAndAfterVideoDimensionsArrive() {
+        for (landscape in listOf(false, true)) {
+            val policy = PlayerOpeningOrientation()
+            policy.open("uri:new", "new", "old", keepEntryDirection = true)
+            assertNull(policy.resolve("old", "uri:old", "old", 16f / 9, landscape))
+            assertEquals(false, policy.resolve("new", "uri:new", "new", null, landscape))
+            assertNull(policy.resolve("new", "uri:new", "new", if (landscape) 9f / 16 else 16f / 9, landscape))
+            policy.open("uri:new", "new")
+            assertEquals(false, policy.resolve("new", "uri:new", "new", 16f / 9, landscape))
+        }
+    }
+
+    @Test fun manualRotationWhileHomepageMediaLoadsOverridesEntryDirection() {
+        val policy = PlayerOpeningOrientation()
+        policy.open("uri:new", "new", "old", keepEntryDirection = true)
+        policy.manual("old", true)
+        assertEquals(true, policy.resolve("new", "uri:new", "new", null, false))
+        assertNull(policy.resolve("new", "uri:new", "new", 9f / 16, false))
+    }
+
     @Test fun videoUsesDisplayAspectRelativeToTheEntryDirection() {
         for (entryLandscape in listOf(false, true)) for (aspect in listOf(16f / 9, 9f / 16)) {
             val policy = PlayerOpeningOrientation()

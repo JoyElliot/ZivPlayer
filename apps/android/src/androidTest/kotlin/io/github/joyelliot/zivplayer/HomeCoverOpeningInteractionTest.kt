@@ -22,6 +22,7 @@ class HomeCoverOpeningInteractionTest {
     private var cancelled by mutableStateOf<Long?>(null)
     private var videoReady = false
     private var source = "fixture:cover"
+    private var landscape by mutableStateOf(false)
     private lateinit var host: ComponentActivity
 
     private fun open(audio: Boolean = false) {
@@ -29,7 +30,6 @@ class HomeCoverOpeningInteractionTest {
         compose.setContent {
             host = LocalActivity.current as ComponentActivity
             SideEffect { host.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            var landscape by remember { mutableStateOf(false) }
             ZivPlayerApp(playerState = state, fullscreen = landscape, cancelledPlayback = cancelled,
                 onVideoPresentationReady = { videoReady = it },
                 recentMedia = listOf(RecentMediaUiItem("cover", "Cover fixture", sourceUri = source,
@@ -39,8 +39,16 @@ class HomeCoverOpeningInteractionTest {
         }
         compose.onNodeWithTag("app_queue").performClick()
         if (audio) compose.waitUntil(10_000) { compose.onAllNodesWithTag("audio_cover", true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("history_cover").performClick()
+        compose.mainClock.advanceTimeBy(16)
         compose.onNodeWithTag("home_cover_opening").assertExists()
+    }
+
+    private fun finishOpening() {
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
     }
 
     private fun loaded(audio: Boolean = false) = PlayerUiState(
@@ -51,27 +59,32 @@ class HomeCoverOpeningInteractionTest {
         tracks = listOf(PlayerTrackUiItem("audio", PlayerTrackKind.AUDIO, "Audio", true)),
     )
 
-    @Test fun videoCoverWaitsForItsOwnRenderedFrameAfterExpansion() {
+    @Test fun videoPreviewFadesToBlackBeforeMetadataWithoutRotating() {
         open()
+        finishOpening()
+        compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(landscape); assertFalse(videoReady) }
         compose.runOnIdle { state = loaded() }
         compose.waitForIdle()
-        compose.onNodeWithTag("home_cover_opening").assertExists()
+        compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
+        compose.onNodeWithTag("video_waiting_artwork").assertDoesNotExist()
+        compose.runOnIdle { assertFalse("Late widescreen dimensions must not rotate a home opening", landscape) }
         var token = 0L
         compose.runOnIdle {
             token = VideoSurfaceRequests.claim()
             VideoSurfaceRequests.markRendered(RenderedVideoFrame(token, "cover", sequence - 1, 0))
         }
-        compose.onNodeWithTag("home_cover_opening").assertExists()
+        compose.runOnIdle { assertFalse(videoReady) }
         compose.runOnIdle { VideoSurfaceRequests.markRendered(RenderedVideoFrame(token, "cover", sequence, 0)) }
         compose.waitForIdle()
         compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
-        compose.runOnIdle { VideoSurfaceRequests.release(token) }
+        compose.runOnIdle { assertTrue(videoReady); assertFalse(landscape); VideoSurfaceRequests.release(token) }
     }
 
     @Test fun backBeforeMetadataReturnsToTheHomeRow() {
         open()
         compose.runOnIdle { host.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        finishOpening()
         compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
         compose.onNodeWithTag("history_cover").assertIsDisplayed()
         compose.onNodeWithTag("app_audio").performClick()
@@ -81,7 +94,7 @@ class HomeCoverOpeningInteractionTest {
     @Test fun returningWhileWaitingDoesNotRevealUnrenderedVideo() {
         open()
         compose.runOnIdle { state = loaded() }
-        compose.waitForIdle()
+        finishOpening()
         compose.runOnIdle { host.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.runOnIdle { assertFalse(videoReady) }
@@ -92,7 +105,7 @@ class HomeCoverOpeningInteractionTest {
     @Test fun explicitCancellationReleasesAWaitingCover() {
         open()
         compose.runOnIdle { cancelled = sequence }
-        compose.waitForIdle()
+        finishOpening()
         compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
         compose.onNodeWithTag("history_cover").assertIsDisplayed()
     }
@@ -100,7 +113,7 @@ class HomeCoverOpeningInteractionTest {
     @Test fun musicCoverBecomesFullscreenArtworkWithoutWaitingForVideo() {
         open(audio = true)
         compose.runOnIdle { state = loaded(audio = true) }
-        compose.waitForIdle()
+        finishOpening()
         compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
         compose.onNodeWithTag("player_audio_artwork").assertIsDisplayed()
         val artwork = compose.onNodeWithTag("player_audio_artwork").captureToImage()
@@ -116,7 +129,7 @@ class HomeCoverOpeningInteractionTest {
     @Test fun nextMediaCannotBeHiddenByAnUnrenderedPreviousCover() {
         open()
         compose.runOnIdle { state = loaded() }
-        compose.waitForIdle()
+        finishOpening()
         compose.runOnIdle { state = loaded().copy(mediaId = "next", sourceUri = "fixture:next", playbackIdentity = "next", queueIndex = 1) }
         compose.waitForIdle()
         compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()

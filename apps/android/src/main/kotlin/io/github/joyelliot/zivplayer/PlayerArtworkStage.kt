@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -26,9 +28,12 @@ import kotlin.math.roundToInt
 /** A lightweight image shares presentation geometry; it never owns a decoder or video Surface. */
 @Composable
 internal fun PlayerArtworkStage(bitmap: Bitmap?, audio: Boolean, frame: () -> VideoFrame,
-    progress: () -> Float, tag: String) {
+    progress: () -> Float, tag: String, opacity: () -> Float = { 1f }) {
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
-    Canvas(Modifier.fillMaxSize().testTag(tag)) {
+    Canvas(Modifier.fillMaxSize().testTag(tag).graphicsLayer {
+        alpha = opacity()
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }) {
         val rect = frame()
         val width = rect.width.coerceAtLeast(1f)
         val height = rect.height.coerceAtLeast(1f)

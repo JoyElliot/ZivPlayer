@@ -42,6 +42,12 @@ internal fun presentationFrame(windowWidth: Float, windowHeight: Float, aspect: 
 internal fun rotationAxisSwap(rotation: Float): Float =
     1f - abs(((rotation % 180f + 180f) % 180f) / 90f - 1f)
 
+/** Homepage artwork opens without knowing video dimensions or turning the device. */
+internal fun homeCoverFrame(width: Float, height: Float, origin: VideoFrame, progress: Float): VideoFrame =
+    presentationFrame(width, height, 1f, origin, progress, 0f, stretch = true, exactStart = true)
+
+internal fun homeCoverOpacity(progress: Float): Float = (1f - progress / 0.8f).coerceIn(0f, 1f)
+
 internal fun settleExpanded(progress: Float, upwardVelocity: Float): Boolean = when {
     upwardVelocity > 700f -> true
     upwardVelocity < -700f -> false
