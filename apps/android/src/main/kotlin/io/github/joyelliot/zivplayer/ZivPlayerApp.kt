@@ -438,13 +438,15 @@ fun ZivPlayerApp(
                                                     foldersLoaded = library?.foldersLoaded?.value ?: true,
                                                     bottomPadding = bottomPadding,
                                                     mediaKind = if (pageDestination == AppDestination.AUDIO) LibraryMediaKind.AUDIO else LibraryMediaKind.VIDEO,
+                                                    mediaPreview = { MediaPreview(it.previewRequest()) },
                                                     active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                                 )
                                             }
                                             AppDestination.QUEUE -> PlaybackQueueScreen(playerState, recentMedia, onSelectQueueItem,
                                                 { openPlayerFrom(pageDestination, mediaId = it); onOpenRecent(it) }, onForgetRecent,
                                                 selectionNotice?.toUserMessage() ?: if (historyUnavailable) stringResource(R.string.media_history_unavailable) else null,
-                                                bottomPadding = bottomPadding, active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage)
+                                                bottomPadding = bottomPadding, active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
+                                                historyPreview = { MediaPreview(it.previewRequest()) })
                                             AppDestination.SETTINGS -> SettingsScreen(
                                                 message = configurationMessage ?: settings?.message?.value,
                                                 onOpenPage = {

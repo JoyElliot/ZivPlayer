@@ -331,6 +331,8 @@ private fun RecentMedia.toUiItem(): RecentMediaUiItem {
         positionMs = checkpoint?.position?.value,
         durationMs = checkpoint?.duration?.value,
         completed = checkpoint?.completed == true,
+        sourceUri = record.sourceUri.value,
+        mimeType = record.mimeType,
     )
 }
 

@@ -91,7 +91,17 @@ Invoke-FixtureFfmpeg -Arguments @(
     '-disposition:s:0', 'default', '-disposition:s:1', '0', $mkvPath
 )
 
-$entries = foreach ($fixturePath in @($mp4Path, $mkvPath, $assPath, $srtPath, $continuousPath)) {
+$coverPath = Join-Path $fixtureRoot 'album-cover.jpg'
+Invoke-FixtureFfmpeg -Arguments @('-f', 'lavfi', '-i', 'color=c=0x247ac2:s=1200x1200',
+    '-frames:v', '1', '-threads:v', '1', $coverPath)
+$audioPath = Join-Path $fixtureRoot 'covered-audio.mp3'
+Invoke-FixtureFfmpeg -Arguments @(
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=12', '-i', $coverPath,
+    '-map', '0:a', '-map', '1:v', '-c:a', 'libmp3lame', '-b:a', '96k', '-c:v', 'copy',
+    '-id3v2_version', '3', '-disposition:v', 'attached_pic', $audioPath
+)
+
+$entries = foreach ($fixturePath in @($mp4Path, $mkvPath, $assPath, $srtPath, $continuousPath, $audioPath)) {
     $item = Get-Item -LiteralPath $fixturePath
     [ordered]@{
         file = $item.Name

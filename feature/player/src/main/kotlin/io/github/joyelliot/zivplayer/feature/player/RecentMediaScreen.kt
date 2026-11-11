@@ -41,6 +41,7 @@ fun RecentMediaScreen(
 internal fun LazyListScope.recentMediaItems(
     items: List<RecentMediaUiItem>,
     onOpen: (String) -> Unit,
+    preview: (@Composable (RecentMediaUiItem) -> Unit)? = null,
     onActions: (RecentMediaUiItem) -> Unit,
 ) {
     if (items.isEmpty()) item("empty_history") {
@@ -58,6 +59,7 @@ internal fun LazyListScope.recentMediaItems(
             icon = ZivPlaybackIcon.HISTORY,
             onClick = { onOpen(item.mediaId) },
             modifier = Modifier.testTag("history_${item.mediaId}"),
+            leading = preview?.let { render -> { render(item) } },
         ) {
             ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.player_quick_menu), { onActions(item) })
         }

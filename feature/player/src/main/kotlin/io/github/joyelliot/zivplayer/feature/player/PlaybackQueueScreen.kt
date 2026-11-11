@@ -31,6 +31,7 @@ fun PlaybackQueueScreen(
     message: String? = null,
     bottomPadding: Dp = 0.dp,
     active: Boolean = true,
+    historyPreview: (@Composable (RecentMediaUiItem) -> Unit)? = null,
 ) {
     var actionItem by remember { mutableStateOf<RecentMediaUiItem?>(null) }
     var selectedTab by rememberSaveable { mutableStateOf(QueueTab.QUEUE) }
@@ -83,7 +84,7 @@ fun PlaybackQueueScreen(
                         item("history_heading") {
                             QueueSectionHeading(stringResource(R.string.player_history_title))
                         }
-                        recentMediaItems(history, onOpenHistory) { actionItem = it }
+                        recentMediaItems(history, onOpenHistory, historyPreview) { actionItem = it }
                     }
                 } else {
                     items(state.queue, key = { "queue_${it.index}" }) { item ->
@@ -99,7 +100,7 @@ fun PlaybackQueueScreen(
                     }
                 }
             } else {
-                recentMediaItems(history, onOpenHistory) { actionItem = it }
+                recentMediaItems(history, onOpenHistory, historyPreview) { actionItem = it }
             }
         }
     }

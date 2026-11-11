@@ -50,6 +50,7 @@ fun LibraryScreen(
     bottomPadding: Dp = 0.dp,
     mediaKind: LibraryMediaKind? = null,
     active: Boolean = true,
+    mediaPreview: (@Composable (LibraryMedia) -> Unit)? = null,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -230,7 +231,7 @@ fun LibraryScreen(
                         onClick = {
                             if (shown.size > MAX_LIBRARY_QUEUE_ITEMS) onOpen(item)
                             else onOpenQueue(shown.toList(), shown.indexOf(item))
-                        }) {
+                        }, leading = mediaPreview?.let { preview -> { preview(item) } }) {
                         ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_file_actions, item.title), { actionMedia = item; menu = Menu.MEDIA })
                     }
                 }

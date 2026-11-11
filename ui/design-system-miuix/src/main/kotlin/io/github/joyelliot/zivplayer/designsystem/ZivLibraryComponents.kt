@@ -101,6 +101,7 @@ fun ZivLibraryRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
@@ -117,7 +118,7 @@ fun ZivLibraryRow(
             .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ZivLibraryTile(icon)
+        if (leading != null) leading() else ZivLibraryTile(icon)
         Column(
             Modifier
                 .weight(1f)

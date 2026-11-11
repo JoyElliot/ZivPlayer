@@ -97,6 +97,8 @@ data class RecentMediaUiItem(
     val positionMs: Long? = null,
     val durationMs: Long? = null,
     val completed: Boolean = false,
+    val sourceUri: String? = null,
+    val mimeType: String? = null,
 ) {
     val progress: Float?
         get() {
