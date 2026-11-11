@@ -31,6 +31,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** core 持有队列；此后端仅执行当前项，所有 Exo 访问都回到应用 Looper。 */
 class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surface, QueueItemId) -> Unit = { _, _ -> }) : PlayerBackend, PlaybackSurfacePort,
@@ -43,6 +45,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private val mutableCaptions = MutableStateFlow(PlaybackCaptions())
     override val captions = mutableCaptions.asStateFlow()
     private var active: Active? = null
+    private var retiring: Active? = null
+    private val operations = Mutex()
     private var closed = false
     private var broken = false
     private var options = PlaybackOptions()
@@ -80,18 +84,26 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         var lastPositionUpdateMs = 0L
     }
 
-    override suspend fun load(request: BackendLoadRequest) = withContext(dispatcher) {
+    // Core autonomous seek/repeat and service configuration can enter independently.
+    // Surface callbacks deliberately bypass this lock and keep their synchronous contract.
+    private suspend fun <T> onPlayer(block: suspend () -> T): T = withContext(dispatcher) {
+        operations.withLock { block() }
+    }
+
+    override suspend fun load(request: BackendLoadRequest) = onPlayer {
         checkUsable()
         retirePlayer()
+        currentCoroutineContext().ensureActive()
+        checkUsable()
         subtitles.clear()
         choices.clear()
         install(request, request.startPosition.value, play = false)
     }
 
-    override suspend fun play() = withContext(dispatcher) { current().player.play() }
-    override suspend fun pause() = withContext(dispatcher) { current().player.pause() }
+    override suspend fun play() = onPlayer { current().player.play() }
+    override suspend fun pause() = onPlayer { current().player.pause() }
 
-    override suspend fun seekTo(request: BackendSeekRequest) = withContext(dispatcher) {
+    override suspend fun seekTo(request: BackendSeekRequest) = onPlayer {
         val state = current()
         check(state.request.generation == request.generation) { "The media changed before seeking." }
         check(state.pendingSeek == null) { "A seek is already pending." }
@@ -104,25 +116,25 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         completeSeekIfReady(state)
     }
 
-    override suspend fun stop() = withContext(dispatcher) {
+    override suspend fun stop() = onPlayer {
         checkUsable()
         retirePlayer()
         subtitles.clear()
         choices.clear()
     }
 
-    override suspend fun setVolume(volume: VolumePercent) = withContext(dispatcher) {
+    override suspend fun setVolume(volume: VolumePercent) = onPlayer {
         checkUsable(); this@ExoPlayerBackend.volume = volume; applyVolume()
     }
-    override suspend fun setMuted(muted: Boolean) = withContext(dispatcher) {
+    override suspend fun setMuted(muted: Boolean) = onPlayer {
         checkUsable(); this@ExoPlayerBackend.muted = muted; applyVolume()
     }
-    override suspend fun setPlaybackRate(playbackRate: PlaybackRatePermille) = withContext(dispatcher) {
+    override suspend fun setPlaybackRate(playbackRate: PlaybackRatePermille) = onPlayer {
         checkUsable(); rate = playbackRate
         active?.player?.playbackParameters = PlaybackParameters(rate.value / 1000f)
     }
 
-    override suspend fun selectTrack(kind: TrackKind, trackId: TrackId?) = withContext(dispatcher) {
+    override suspend fun selectTrack(kind: TrackKind, trackId: TrackId?) = onPlayer {
         val state = current()
         require(kind != TrackKind.VIDEO && (trackId != null || kind == TrackKind.SUBTITLE)) { "Choose an audio or subtitle track." }
         if (trackId != null && state.trackMap[trackId]?.descriptor?.kind != kind) {
@@ -136,7 +148,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         applyChoices(state)
     }
 
-    override suspend fun addSubtitle(source: SubtitleSource) = withContext(dispatcher) {
+    override suspend fun addSubtitle(source: SubtitleSource) = onPlayer {
         var state = current()
         require(Uri.parse(source.locator).scheme in setOf("content", "file")) { "The subtitle source must be a readable URI." }
         subtitleMimeType(source.locator, source.title)
@@ -164,7 +176,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         check(Looper.myLooper() === Looper.getMainLooper()) { "Surface ownership must change on the main thread." }
         checkUsable(); require(surface.isValid) { "The video output is unavailable." }
         val replacement = OwnedVideoOutput(surface)
-        try { active?.player?.setVideoSurface(replacement.surface) }
+        try { (active ?: retiring)?.player?.setVideoSurface(replacement.surface) }
         catch (failure: Throwable) { replacement.close(); throw failure }
         val previous = videoOutput
         videoOutput = replacement
@@ -180,7 +192,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     override fun detachSurfaceNow(lease: PlaybackSurfaceLease) {
         check(Looper.myLooper() === Looper.getMainLooper()) { "Surface ownership must change on the main thread." }
         if (lease.owner === surfaceOwner && lease.token == surfaceToken) {
-            videoOutput?.let { active?.player?.clearVideoSurface(it.surface); it.close() }
+            videoOutput?.let { (active ?: retiring)?.player?.clearVideoSurface(it.surface); it.close() }
             videoOutput = null
             surface = null; surfaceWidth = 0; surfaceHeight = 0; surfaceToken++
         }
@@ -194,7 +206,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         // SurfaceHolder 拥有缓冲区尺寸，MediaCodec 不使用 mpv 的强制重绘命令。
     }
 
-    override suspend fun configure(options: PlaybackOptions, resources: PlaybackResourcePaths): String? = withContext(dispatcher) {
+    override suspend fun configure(options: PlaybackOptions, resources: PlaybackResourcePaths): String? = onPlayer {
         checkUsable()
         val rebuild = this@ExoPlayerBackend.options.decoder != options.decoder ||
             this@ExoPlayerBackend.options.decoderFallback != options.decoderFallback ||
@@ -203,11 +215,11 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             this@ExoPlayerBackend.options.subtitleDelayMs != options.subtitleDelayMs
         this@ExoPlayerBackend.options = options
         this@ExoPlayerBackend.resourcePaths = resources
-        if (rebuild) active?.let(::restartCurrent) else active?.let(::applyRuntimeOptions)
+        if (rebuild) active?.let { restartCurrent(it) } else active?.let(::applyRuntimeOptions)
         unsupportedSettings(options)
     }
 
-    override suspend fun readDiagnostics(): PlaybackDiagnostics = withContext(dispatcher) {
+    override suspend fun readDiagnostics(): PlaybackDiagnostics = onPlayer {
         val player = active?.takeUnless { it.failed }?.player
         val video = player?.videoFormat
         val audio = player?.audioFormat
@@ -238,8 +250,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private var selectedVideoDecoder: String? = null
 
     override suspend fun close() = withContext(NonCancellable + dispatcher) {
-        if (!closed) {
-            closed = true
+        closed = true
+        operations.withLock {
             try { retirePlayer() } finally {
                 surface = null; surfaceToken++
                 videoOutput?.close(); videoOutput = null
@@ -248,7 +260,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         }
     }
 
-    private fun install(request: BackendLoadRequest, positionMs: Long, play: Boolean, prepared: Boolean = false,
+    private suspend fun install(request: BackendLoadRequest, positionMs: Long, play: Boolean, prepared: Boolean = false,
         pendingSeek: BackendSeekRequest? = null, completedSeek: SeekGeneration? = null) {
         val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
         ass.renderCallback = { it?.setFontScale(this.options.subtitleScalePercent / 100f) }
@@ -354,7 +366,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         }
     }
 
-    private fun restartCurrent(previous: Active) {
+    private suspend fun restartCurrent(previous: Active) {
         val position = previous.pendingSeek?.position?.value ?: previous.player.currentPosition.coerceAtLeast(0)
         val play = previous.player.playWhenReady
         val request = previous.request
@@ -362,6 +374,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         val pending = previous.pendingSeek
         val completed = previous.completedSeek
         retirePlayer()
+        currentCoroutineContext().ensureActive()
+        checkUsable()
         install(request, position, play, prepared, pending, completed)
     }
 
@@ -461,16 +475,28 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private fun checkUsable() { check(!closed && !broken) { "The playback engine must be recreated." } }
     private fun externalId(index: Int) = "external:$index"
 
-    private fun retirePlayer() {
-        val previous = active
+    private suspend fun retirePlayer() {
+        val previous = active ?: return
+        retiring = previous
         active = null
         mutableCaptions.value = PlaybackCaptions()
-        previous?.ticker?.cancel()
-        previous?.fonts?.cancel()
-        if (previous != null) {
-            AssSubtitleOutput.clear(previous)
-            try { previous.player.release() } finally {
-                synchronized(previous.ass) { previous.assRetired = true; previous.ass.release() }
+        previous.ticker?.cancel()
+        previous.fonts?.cancel()
+        AssSubtitleOutput.clear(previous)
+        // STOP releases codecs on Media3's playback thread. Await its FIFO barrier without
+        // blocking UI frames; STATE_IDLE alone is only the application-side optimistic state.
+        // Keep the retiring player reachable by synchronous Surface detach until cleanup ends.
+        withContext(NonCancellable) {
+            try {
+                previous.player.stop()
+                val stopped = CompletableDeferred<Unit>()
+                previous.player.createMessage { _, _ -> stopped.complete(Unit); Unit }.send()
+                withTimeoutOrNull(500) { stopped.await() }
+            } finally {
+                try { previous.player.release() } finally {
+                    try { synchronized(previous.ass) { previous.assRetired = true; previous.ass.release() } }
+                    finally { retiring = null }
+                }
             }
         }
     }

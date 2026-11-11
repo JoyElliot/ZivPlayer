@@ -42,6 +42,7 @@
 - 动画、方向交接和圆角迷你展示使用 TextureView；继续沿用现有展示状态、几何、手势和系统方向交接。
 - 两种视图由一个输出协调器管理，始终只有一个输出连接到同一个 Exo；旧 Surface 的销毁不得清除新输出。每次连接复制同一 BufferQueue 的 Surface 句柄身份，过滤 A→B→A 时迟到的旧首帧回调；不增加像素复制或额外渲染层。切到直接输出时，纹理上一帧覆盖到新目标的首帧通知。
 - Surface 设置与清除在应用主线程当前调用栈内完成，绕开可能等待字幕 I/O 的普通命令锁。MediaSession 对 Surface 的确认不等待 SimpleBasePlayer 的 pending future，延后解绑会让视图先销毁消费端；真机重建已捕获 `rendering to non-initialized(obsolete) surface`。服务关闭也在释放 MediaSession 前同步解绑；后端重建窗口保留新视图的输出请求。
+- 换片先在 Media3 内部 playback Looper 排队 STOP，再用无定位 PlayerMessage 作为 FIFO 屏障，以协程挂起等待 renderer 停止，避免同步 `release()` 的 codec 清理占住主线程。屏障最长等待 500 ms，最终 `release()` 及 ASS 清理仍在应用 Main Looper 的不可取消收尾中；它仍可能存在短时同步等待，不能把屏障视为所有原生线程已经退出。普通后端操作由独立互斥锁串行，覆盖 core 自主 seek/repeat 以及服务配置重建；在途 load/rebuild 恢复后复核取消和关闭状态。退役实例保留到清理完成，锁外 Surface 回调仍可同步解绑它；并发 close 等待整个清理完成。依据锁定 Media3 1.11.1 的 [STOP/reset 与消息交付顺序](https://github.com/androidx/media/blob/1.11.1/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java#L2041)。
 - TextureView 阶段的 HDR 表现受平台限制。切换输出是否引发黑帧、解码器重配或 HDR 模式变化，必须通过真实设备验证，不能仅由对象身份断言证明。
 
 ## 打包与历史材料
