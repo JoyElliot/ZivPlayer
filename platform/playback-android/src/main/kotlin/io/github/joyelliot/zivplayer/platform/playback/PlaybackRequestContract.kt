@@ -37,17 +37,27 @@ object VideoSurfaceRequestContract {
 }
 
 /** UI and service share one process. Old Surface callbacks cannot resize or clear a newer target. */
+data class RenderedVideoFrame(val surfaceToken: Long, val mediaId: String, val requestSequence: Long, val queueIndex: Int)
+
 object VideoSurfaceRequests {
     private val sequence = AtomicLong(0L)
     private val active = AtomicLong(0L)
     private val rendered = MutableStateFlow(0L)
     val renderedToken = rendered.asStateFlow()
+    private val frame = MutableStateFlow<RenderedVideoFrame?>(null)
+    val renderedFrame = frame.asStateFlow()
 
-    fun claim(): Long = sequence.incrementAndGet().also { active.set(it); rendered.value = 0L }
+    fun claim(): Long = sequence.incrementAndGet().also { active.set(it); rendered.value = 0L; frame.value = null }
     fun current(): Long = active.get()
     fun isCurrent(token: Long): Boolean = token > 0L && token == active.get()
-    fun release(token: Long): Boolean = token > 0L && active.compareAndSet(token, 0L)
+    fun release(token: Long): Boolean = (token > 0L && active.compareAndSet(token, 0L)).also { if (it) frame.value = null }
     fun markRendered(token: Long) { if (isCurrent(token)) rendered.value = token }
+    fun markRendered(value: RenderedVideoFrame) {
+        if (isCurrent(value.surfaceToken)) {
+            rendered.value = value.surfaceToken
+            frame.value = value
+        }
+    }
 }
 
 /** Process-scoped ordering shared by the app UI and its in-process playback service. */

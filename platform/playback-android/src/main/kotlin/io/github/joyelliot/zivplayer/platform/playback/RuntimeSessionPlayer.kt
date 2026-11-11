@@ -578,8 +578,13 @@ internal class RuntimeSessionPlayer(
         } catch (failure: Throwable) { failedFuture(failure) }
     }
 
-    internal fun onVideoFrameRendered(surface: Surface) {
-        if (surface === videoOutput) VideoSurfaceRequests.markRendered(videoSurfaceRequestToken)
+    internal fun onVideoFrameRendered(surface: Surface, itemId: QueueItemId) {
+        val queue = engine.session.snapshot.value.queue
+        if (surface !== videoOutput || queue.currentItem?.id != itemId) return
+        val item = retainedMediaItems[itemId] ?: return
+        VideoSurfaceRequests.markRendered(RenderedVideoFrame(videoSurfaceRequestToken, item.mediaId,
+            item.mediaMetadata.extras?.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) ?: 0L,
+            queue.currentIndex ?: return))
     }
 
     internal fun resizeVideoSurface(token: Long, width: Int, height: Int): ListenableFuture<*> = launchFuture {

@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 
 /** core 持有队列；此后端仅执行当前项，所有 Exo 访问都回到应用 Looper。 */
-class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surface) -> Unit = {}) : PlayerBackend, PlaybackSurfacePort,
+class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surface, QueueItemId) -> Unit = { _, _ -> }) : PlayerBackend, PlaybackSurfacePort,
     PlaybackConfigurationPort, PlaybackCaptionPort {
     private val context = context.applicationContext
     private val dispatcher = Dispatchers.Main.immediate
@@ -281,7 +281,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                     output: Any, renderTimeMs: Long) {
-                    if (isCurrent(state)) videoOutput?.takeIf { it.accepts(output) }?.let { onVideoFrameRendered(it.source) }
+                    if (isCurrent(state)) videoOutput?.takeIf { it.accepts(output) }?.let {
+                        onVideoFrameRendered(it.source, state.request.item.id)
+                    }
                 }
                 override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                     decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {

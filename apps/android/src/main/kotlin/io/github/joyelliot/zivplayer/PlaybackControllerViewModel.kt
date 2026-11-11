@@ -531,6 +531,8 @@ class PlaybackControllerViewModel(
             mediaId = currentMediaId,
             sourceUri = (currentItem?.localConfiguration?.uri ?: currentItem?.requestMetadata?.mediaUri)?.toString(),
             playbackIdentity = speedIdentity(player)?.toString(),
+            playbackRequestSequence = currentItem?.mediaMetadata?.extras?.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) ?: 0L,
+            queueIndex = player.currentMediaItemIndex,
             queue = if (!rebuildQueue) mutablePlayerState.value.queue else (0 until player.mediaItemCount).map { index ->
                 val item = player.getMediaItemAt(index)
                 PlayerQueueUiItem(index, item.mediaMetadata.title.cleanText() ?: item.mediaId,

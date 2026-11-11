@@ -67,7 +67,7 @@ class PlaybackService : MediaSessionService() {
                     }
                 },
             ) {
-                val backend = ExoPlayerBackend(this) { surface -> createdPlayer?.onVideoFrameRendered(surface) }
+                val backend = ExoPlayerBackend(this) { surface, item -> createdPlayer?.onVideoFrameRendered(surface, item) }
                 PlaybackEngine(
                     session = DefaultPlayerSession(backend, onAutomaticTransition = { from, _ ->
                         createdPlayer?.advanceAfterCompletion(from)

@@ -8,6 +8,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoSurfaceRequestsTest {
+    @Test fun firstFrameCarriesMediaRequestAndQueueIdentity() {
+        val token = VideoSurfaceRequests.claim()
+        val first = RenderedVideoFrame(token, "video", 10L, 0)
+        VideoSurfaceRequests.markRendered(first)
+        assertEquals(first, VideoSurfaceRequests.renderedFrame.value)
+        val replacement = first.copy(requestSequence = 11L, queueIndex = 1)
+        VideoSurfaceRequests.markRendered(replacement)
+        assertEquals(replacement, VideoSurfaceRequests.renderedFrame.value)
+        val nextSurface = VideoSurfaceRequests.claim()
+        VideoSurfaceRequests.markRendered(first)
+        assertEquals(null, VideoSurfaceRequests.renderedFrame.value)
+        VideoSurfaceRequests.markRendered(replacement.copy(surfaceToken = nextSurface))
+        VideoSurfaceRequests.release(nextSurface)
+        assertEquals(null, VideoSurfaceRequests.renderedFrame.value)
+    }
+
     @Test fun oldFirstFrameCannotRevealTheReplacementSurface() {
         val old = VideoSurfaceRequests.claim()
         VideoSurfaceRequests.markRendered(old)

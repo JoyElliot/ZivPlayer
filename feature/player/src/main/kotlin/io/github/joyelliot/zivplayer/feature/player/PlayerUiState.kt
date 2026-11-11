@@ -45,6 +45,8 @@ data class PlayerUiState(
     val mediaId: String? = null,
     val sourceUri: String? = null,
     val playbackIdentity: String? = null,
+    val playbackRequestSequence: Long = 0L,
+    val queueIndex: Int = -1,
     val queue: List<PlayerQueueUiItem> = emptyList(),
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
