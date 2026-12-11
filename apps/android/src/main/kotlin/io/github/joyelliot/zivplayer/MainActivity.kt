@@ -237,6 +237,7 @@ class MainActivity : ComponentActivity() {
                 onPrevious = { mediaSelection.cancelPendingPlayback(); playbackController.previous() },
                 onNext = { mediaSelection.cancelPendingPlayback(); playbackController.next() },
                 onPlaybackFailed = mediaSelection::onPlaybackFailed,
+                onCancelPendingPlayback = mediaSelection::cancelPendingPlayback,
                 isPlaybackPending = mediaSelection::isPlaybackPending,
                 onPlayPause = {
                     mediaSelection.cancelPendingPlayback()
@@ -272,12 +273,12 @@ class MainActivity : ComponentActivity() {
     private fun changeFullscreen(value: Boolean) {
         playbackController.cancelTemporarySpeed()
         cancelManualPipEntry()
+        rotationUnavailable = false
+        orientationCheck?.cancel()
         if (fullscreen != value) {
             videoAlignedWithWindow = false
             updatePipParameters()
             rotationAnimationSettled = false
-            rotationUnavailable = false
-            orientationCheck?.cancel()
         }
         fullscreen = value
     }
@@ -308,7 +309,12 @@ class MainActivity : ComponentActivity() {
             id != 0 && resources.getBoolean(id)
         }.getOrDefault(false)
         // Fixed orientations avoid sensor changes choosing the opposite 90-degree endpoint.
-        requestedOrientation = fixedOrientationForRotation(target, naturalLandscape, reverseDefault)
+        val fixed = fixedOrientationForRotation(target, naturalLandscape, reverseDefault)
+        if (requestedOrientation == fixed && (measuredWindowRotation == target || orientationCheck?.isActive == true)) {
+            releaseRotationIfIdle()
+            return
+        }
+        requestedOrientation = fixed
         orientationCheck?.cancel()
         orientationCheck = lifecycleScope.launch {
             // Recovery only: this timer never schedules or completes a visual handoff.

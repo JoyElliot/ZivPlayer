@@ -1357,6 +1357,7 @@ internal class RuntimeSessionPlayer(
             val queueItemId = queueItemIdGenerator.next()
             val mediaId = mediaItem.mediaId.ifBlank { "session:${queueItemId.value}" }
             val extras = android.os.Bundle(mediaItem.mediaMetadata.extras ?: android.os.Bundle.EMPTY).apply {
+                putString(PlaybackRequestMetadata.QUEUE_ITEM_EXTRA, queueItemId.value)
                 putLong(PlaybackRequestMetadata.SEQUENCE_EXTRA, sequence)
                 if (!containsKey(PlaybackRequestMetadata.TOKEN_EXTRA)) putString(PlaybackRequestMetadata.TOKEN_EXTRA, "service:$sequence")
             }
@@ -1584,10 +1585,11 @@ private fun QueueItem.toMedia3MediaItem(): Media3MediaItem = Media3MediaItem.Bui
     .setMediaId(media.id.value)
     .setUri(media.source.locator)
     .apply { media.source.mimeType?.let(::setMimeType) }
-    .setMediaMetadata(media.metadata.toMedia3Metadata())
+    .setMediaMetadata(media.metadata.toMedia3Metadata(id))
     .build()
 
-private fun MediaMetadata.toMedia3Metadata(): Media3MediaMetadata = Media3MediaMetadata.Builder()
+private fun MediaMetadata.toMedia3Metadata(queueItemId: QueueItemId): Media3MediaMetadata = Media3MediaMetadata.Builder()
+    .setExtras(android.os.Bundle().apply { putString(PlaybackRequestMetadata.QUEUE_ITEM_EXTRA, queueItemId.value) })
     .apply {
         title?.let(::setTitle)
         artist?.let(::setArtist)

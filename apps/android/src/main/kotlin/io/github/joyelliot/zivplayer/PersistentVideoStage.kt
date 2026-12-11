@@ -10,10 +10,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect as ComposeRect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onLayoutRectChanged
@@ -26,6 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.session.MediaController
+import io.github.joyelliot.zivplayer.core.model.VideoFit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -43,11 +50,29 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
     val height = (if (ratio >= 1) edge / ratio else edge.toFloat()).roundToInt().coerceAtLeast(2)
     val currentBounds by rememberUpdatedState(onBounds)
     Layout(modifier = Modifier.fillMaxSize().graphicsLayer { clip = true; alpha = if (visible) 1f else 0f }, content = {
-        PlayerVideoSurface(controller, canRender, Modifier.onLayoutRectChanged(0, 0) { coordinates ->
+        Box(Modifier.onLayoutRectChanged(0, 0) { coordinates ->
             // Includes both the animated video layer and the system-direction compensation.
             val bounds = coordinates.boundsInWindow
             if (bounds.width > 0 && bounds.height > 0) currentBounds(Rect(bounds.left, bounds.top, bounds.right, bounds.bottom))
-        }, ratio, useSurfaceView = useSurfaceView && visible, options = options)
+        }) {
+            PlayerVideoSurface(controller, canRender, Modifier.fillMaxSize().graphicsLayer {
+                val p = progress()
+                if (p >= 1f) {
+                    scaleX = 1f
+                    scaleY = 1f
+                } else {
+                    // The outside layer maps to the actual dock slot. Crop the live frame inside
+                    // that rectangle without squeezing its pixels or moving the touch target.
+                    val viewport = frame()
+                    val sx = (viewport.width / width).coerceAtLeast(0.001f)
+                    val sy = (viewport.height / height).coerceAtLeast(0.001f)
+                    val crop = max(sx, sy)
+                    val weight = if (options.videoFit == VideoFit.STRETCH) 1f - p else 1f
+                    scaleX = 1f + (crop / sx - 1f) * weight
+                    scaleY = 1f + (crop / sy - 1f) * weight
+                }
+            }, ratio, useSurfaceView = useSurfaceView && visible, options = options)
+        }
     }) { measurables, constraints ->
         val video = measurables.single().measure(Constraints.fixed(width, height))
         layout(constraints.maxWidth, constraints.maxHeight) {
@@ -59,12 +84,18 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
                 rotationZ = current.rotation
                 translationX = current.centerX - constraints.maxWidth / 2f
                 translationY = current.centerY - constraints.maxHeight / 2f
-                val radius = with(density) { (miniCornerRadius.toPx() * (1 - progress()) / scaleX.coerceAtLeast(0.001f)).toDp() }
-                shape = RoundedCornerShape(radius)
+                val radius = with(density) { miniCornerRadius.toPx() } * (1f - progress())
+                shape = if (radius <= 0f) RectangleShape else VideoSlotCorners(
+                    radius / scaleX.coerceAtLeast(0.001f), radius / scaleY.coerceAtLeast(0.001f))
                 clip = true
             }
         }
     }
+}
+
+private data class VideoSlotCorners(val x: Float, val y: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(ComposeRect(0f, 0f, size.width, size.height), CornerRadius(x, y)))
 }
 
 /** Draw and hit-test controls in the same rotating coordinate space. */

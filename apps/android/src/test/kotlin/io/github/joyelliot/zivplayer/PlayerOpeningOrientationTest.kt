@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerOpeningOrientationTest {
-    @Test fun homepagePreservesEntryDirectionBeforeAndAfterVideoDimensionsArrive() {
+    @Test fun audioRowPreservesEntryDirectionWhenItsMetadataArrives() {
         for (landscape in listOf(false, true)) {
             val policy = PlayerOpeningOrientation()
             policy.open("uri:new", "new", "old", keepEntryDirection = true)
@@ -18,7 +18,7 @@ class PlayerOpeningOrientationTest {
         }
     }
 
-    @Test fun manualRotationWhileHomepageMediaLoadsOverridesEntryDirection() {
+    @Test fun manualRotationWhileAudioLoadsOverridesEntryDirection() {
         val policy = PlayerOpeningOrientation()
         policy.open("uri:new", "new", "old", keepEntryDirection = true)
         policy.manual("old", true)

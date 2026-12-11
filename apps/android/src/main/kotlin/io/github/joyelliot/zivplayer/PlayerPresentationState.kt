@@ -40,11 +40,11 @@ internal class PlayerPresentationState(private val scope: CoroutineScope, initia
     }
 
     fun animateTo(expanded: Boolean, initialVelocity: Float = velocity, rotating: Boolean = turnsDuringExpansion,
-        fromHomeCover: Boolean = false) {
+        fromVideoRow: Boolean = false) {
         animation?.cancel()
         dragging = false
         animation = scope.launch {
-            val motion = if (fromHomeCover) tween<Float>(380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
+            val motion = if (fromVideoRow) tween<Float>(380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
                 else spring(dampingRatio = 1f, stiffness = if (rotating) 260f else 420f, visibilityThreshold = 0.001f)
             AnimationState(progress, initialVelocity.coerceIn(-4f, 4f)).animateTo(if (expanded) 1f else 0f, motion) {
                 progress = value.coerceIn(0f, 1f)

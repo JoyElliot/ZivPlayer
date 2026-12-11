@@ -42,11 +42,13 @@ internal fun presentationFrame(windowWidth: Float, windowHeight: Float, aspect: 
 internal fun rotationAxisSwap(rotation: Float): Float =
     1f - abs(((rotation % 180f + 180f) % 180f) / 90f - 1f)
 
-/** Homepage artwork opens without knowing video dimensions or turning the device. */
-internal fun homeCoverFrame(width: Float, height: Float, origin: VideoFrame, progress: Float): VideoFrame =
-    presentationFrame(width, height, 1f, origin, progress, 0f, stretch = true, exactStart = true)
-
-internal fun homeCoverOpacity(progress: Float): Float = (1f - progress / 0.18f).coerceIn(0f, 1f)
+/** Expand the row's top and bottom to the window edges and close its side gutters. */
+internal fun homeRowFrame(width: Float, height: Float, origin: VideoFrame, progress: Float): VideoFrame {
+    val t = progress.coerceIn(0f, 1f)
+    fun lerp(from: Float, to: Float) = from + (to - from) * t
+    return VideoFrame(lerp(origin.centerX, width / 2), lerp(origin.centerY, height / 2),
+        lerp(origin.width, width), lerp(origin.height, height))
+}
 
 internal fun settleExpanded(progress: Float, upwardVelocity: Float): Boolean = when {
     upwardVelocity > 700f -> true

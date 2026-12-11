@@ -7,15 +7,11 @@ import org.junit.Test
 
 class PlayerPresentationGeometryTest {
     private val mini = VideoFrame(60f, 740f, 56f, 36f)
-    @Test fun homepageCoverFillsTheWindowWithoutRotationAndFadesBeforeTheEnd() {
-        val cover = VideoFrame(52f, 240f, 48f, 48f)
-        assertEquals(cover, homeCoverFrame(400f, 800f, cover, 0f))
-        val full = homeCoverFrame(400f, 800f, cover, 1f)
-        assertEquals(VideoFrame(200f, 400f, 400f, 800f), full)
-        assertEquals(0f, homeCoverFrame(400f, 800f, cover, 0.5f).rotation)
-        assertEquals(1f, homeCoverOpacity(0f))
-        assertEquals(0f, homeCoverOpacity(0.18f))
-        assertEquals(0f, homeCoverOpacity(1f))
+    @Test fun fileRowExpandsUpAndDownToTheWindowEdges() {
+        val row = VideoFrame(200f, 240f, 368f, 72f)
+        assertEquals(row, homeRowFrame(400f, 800f, row, 0f))
+        assertEquals(VideoFrame(200f, 320f, 384f, 436f), homeRowFrame(400f, 800f, row, 0.5f))
+        assertEquals(VideoFrame(200f, 400f, 400f, 800f), homeRowFrame(400f, 800f, row, 1f))
     }
     @Test fun coverOpeningStartsAtExactCroppedTileAndEndsAtVideoFrame() {
         val cover = VideoFrame(72f, 214f, 96f, 60f)

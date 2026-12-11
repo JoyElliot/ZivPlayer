@@ -48,10 +48,27 @@ internal fun TrackDescriptor.toMedia3Format(): Format {
 internal fun TrackSnapshot.toMedia3Tracks(queueItemId: String): Tracks = Tracks(available.map { track ->
     val format = track.toMedia3Format()
     Tracks.Group(
-        TrackGroup("ziv:$queueItemId:${track.id.value}", format), false,
+        TrackGroup(trackGroupId(queueItemId, track.id.value), format), false,
         intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(selected[track.kind] == track.id),
     )
 })
+
+private fun trackGroupId(queueItemId: String, trackId: String) = "ziv:$queueItemId:$trackId"
+
+internal fun isTrackGroupForItem(groupId: String, queueItemId: String?, trackId: String?): Boolean {
+    if (queueItemId == null || trackId == null) return false
+    val expected = trackGroupId(queueItemId, trackId)
+    return groupId == expected || groupId.endsWith("-$expected")
+}
+
+/** A controller can expose a new playlist and the previous item's tracks in the same update. */
+fun Tracks.forPlaybackQueueItem(queueItemId: String?): Tracks {
+    if (queueItemId == null) return Tracks.EMPTY
+    return if (groups.all { group ->
+        // MediaSession can prefix the service's group ID when forwarding it to a controller.
+        group.length == 1 && isTrackGroupForItem(group.mediaTrackGroup.id, queueItemId, group.getTrackFormat(0).id)
+    }) this else Tracks.EMPTY
+}
 
 /** Rebuild from observed core state so imports and partial command failures cannot leave stale overrides. */
 internal fun TrackSnapshot.toMedia3SelectionParameters(queueItemId: String): TrackSelectionParameters {

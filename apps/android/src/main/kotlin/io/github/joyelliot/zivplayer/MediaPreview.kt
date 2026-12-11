@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
@@ -22,6 +23,10 @@ import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import androidx.compose.foundation.Canvas
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
+import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowAnchor
+import io.github.joyelliot.zivplayer.designsystem.ZivInsets
+
+internal val LibraryMedia.previewRowKey get() = "${folderId}:${sourceUri.value}"
 
 internal fun LibraryMedia.previewRequest() = MediaPreviewRequest(
     sourceUri.value, MediaFileClassifier.isAudio(title, mimeType), modifiedEpochMs, sizeBytes,
@@ -43,26 +48,30 @@ internal fun rememberMediaPreview(request: MediaPreviewRequest?, active: Boolean
 }
 
 @Composable
-internal fun MediaPreview(request: MediaPreviewRequest?, modifier: Modifier = Modifier, origins: HomePreviewOrigins? = null,
+internal fun MediaPreview(request: MediaPreviewRequest?, rowKey: String, modifier: Modifier = Modifier, origins: HomePreviewOrigins? = null,
     active: Boolean = true) {
     val bitmap = rememberMediaPreview(request, active)
     val root by rememberUpdatedState(LocalPlayerCanvasCoordinates.current)
+    val row by rememberUpdatedState(LocalZivLibraryRowAnchor.current)
+    val keyboard by rememberUpdatedState(ZivInsets.ime)
+    val density by rememberUpdatedState(LocalDensity.current)
     val currentBitmap by rememberUpdatedState(bitmap)
     val slot = remember { PreviewCoordinates() }
-    DisposableEffect(request, origins) {
+    DisposableEffect(request, rowKey, origins) {
         val snapshot: () -> HomePreviewOrigin? = {
-            val child = slot.coordinates
+            val child = if (request?.audio == true) slot.coordinates else row?.coordinates
             val parent = root
             if (request != null && parent?.isAttached == true && child?.isAttached == true) {
-                val bounds = parent.localBoundingBoxOf(child, clipBounds = false)
+                val bounds = parent.localBoundingBoxOf(child, clipBounds = !request.audio)
                 if (bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.bottom > 0 &&
                     bounds.left < parent.size.width && bounds.top < parent.size.height) {
-                    HomePreviewOrigin(request, VideoFrame(bounds.center.x, bounds.center.y, bounds.width, bounds.height), currentBitmap)
+                    HomePreviewOrigin(request, VideoFrame(bounds.center.x, bounds.center.y, bounds.width, bounds.height), currentBitmap,
+                        row.takeUnless { request.audio }, child.size.height, keyboard.getBottom(density))
                 } else null
             } else null
         }
-        if (request != null) origins?.register(request.sourceUri, snapshot)
-        onDispose { if (request != null) origins?.remove(request.sourceUri, snapshot) }
+        if (request != null) origins?.register(rowKey, snapshot)
+        onDispose { if (request != null) origins?.remove(rowKey, snapshot) }
     }
     PreviewImage(bitmap, request?.audio == true,
         modifier.size(48.dp).onGloballyPositioned { slot.coordinates = it })

@@ -20,6 +20,7 @@ internal fun rememberPlayerRotation(
     collapsing: Boolean = false,
     allowWindowRequest: Boolean = true,
     prepareOpening: Boolean = false,
+    hiddenByOpening: Boolean = false,
     onOpeningReady: () -> Unit = {},
     onFinished: (Boolean, Boolean) -> Unit,
 ): State<Float> {
@@ -28,7 +29,7 @@ internal fun rememberPlayerRotation(
     val openingReady by rememberUpdatedState(onOpeningReady)
     val target = if (pipTransition) -canvas.compensation else if (turned) 90f else 0f
     LaunchedEffect(turned, basis, pictureInPicture, pipTransition, target, active, immediatePip,
-        collapsed, collapsing, allowWindowRequest, prepareOpening) {
+        collapsed, collapsing, allowWindowRequest, prepareOpening, hiddenByOpening) {
         if (pictureInPicture) {
             // PiP draws at zero in its own window. Retain the requested full-player endpoint
             // underneath so exiting PiP cannot briefly revive a half-finished old rotation.
@@ -50,6 +51,7 @@ internal fun rememberPlayerRotation(
             if (turned) return@LaunchedEffect
             animation.snapTo(0f)
         } else if (collapsing && !pipTransition) return@LaunchedEffect
+        else if (hiddenByOpening && !pipTransition) animation.snapTo(target)
         else animation.animateTo(target, spring(dampingRatio = 1f, stiffness = 360f))
         if (!allowWindowRequest && !pipTransition) return@LaunchedEffect
         // Let the final custom-animation frame reach a drawing opportunity before requesting WM.

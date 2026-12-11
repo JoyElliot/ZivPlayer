@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object PlaybackRequestMetadata {
     const val TOKEN_EXTRA = "io.github.joyelliot.zivplayer.extra.PLAYBACK_REQUEST_TOKEN"
     const val SEQUENCE_EXTRA = "io.github.joyelliot.zivplayer.extra.PLAYBACK_REQUEST_SEQUENCE"
+    const val QUEUE_ITEM_EXTRA = "io.github.joyelliot.zivplayer.extra.QUEUE_ITEM_ID"
 }
 
 /** Same-app autoplay acknowledgement, independent of SimpleBasePlayer's state barrier. */

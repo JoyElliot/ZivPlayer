@@ -238,10 +238,9 @@ class MediaSelectionViewModel(
     }
 
     fun onPlaybackFailed(requestId: Long) {
-        if (mutablePendingPlayback.value?.requestId == requestId) {
-            mutablePendingPlayback.value = null
+        if (playbackRequestId == requestId) {
+            cancelPendingPlayback(requestId)
             mutableNotice.value = MediaSelectionNotice.OPEN_FAILED
-            playbackRequestId = null
         }
     }
 
@@ -249,10 +248,14 @@ class MediaSelectionViewModel(
         playbackRequestId == requestId && mutablePendingPlayback.value?.requestId == requestId
 
     /** Gives an explicit transport action priority over an in-flight auto-play request. */
-    fun cancelPendingPlayback() {
+    fun cancelPendingPlayback(expectedRequestId: Long? = null) {
         val requestId = playbackRequestId ?: return
+        if (expectedRequestId != null && expectedRequestId != requestId) return
         mutableCancelledPlayback.value = requestId
-        if (requestId == latestRequestId) latestRequestId = PlaybackRequestSequencer.invalidate()
+        if (requestId == latestRequestId) {
+            val current = PlaybackRequestSequencer.current()
+            latestRequestId = if (current == requestId) PlaybackRequestSequencer.invalidate() else current
+        }
         mediaOperationJob?.cancel()
         mediaOperationJob = null
         playbackRequestId = null

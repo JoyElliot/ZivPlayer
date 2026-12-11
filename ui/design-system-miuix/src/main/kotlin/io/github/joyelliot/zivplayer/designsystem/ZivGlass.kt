@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -31,6 +32,9 @@ fun ZivHomeScaffold(style: ZivNavigationStyle = ZivNavigationStyle.LIQUID_GLASS,
     val glass = style == ZivNavigationStyle.LIQUID_GLASS
     var bottomHeight by remember { mutableIntStateOf(0) }
     val bottomPadding = with(LocalDensity.current) { bottomHeight.toDp() }
+    val expansion = LocalZivLibraryRowExpansion.current
+    val bars = ZivInsets.barsAndCutout
+    val ime = ZivInsets.ime
     Box(Modifier.fillMaxSize().background(background)
         .windowInsetsPadding(ZivInsets.barsAndCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
         .windowInsetsPadding(ZivInsets.ime)) {
@@ -38,7 +42,12 @@ fun ZivHomeScaffold(style: ZivNavigationStyle = ZivNavigationStyle.LIQUID_GLASS,
         Box(Modifier.fillMaxSize().then(if (glass) Modifier.layerBackdrop(backdrop) else Modifier)) { content(bottomPadding) }
         CompositionLocalProvider(LocalHomeBackdrop provides if (glass) backdrop else null,
             LocalNavigationStyle provides style) {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomHeight = it.height }, content = bottomBar)
+            val uncover = if (expansion == null) Modifier else Modifier.graphicsLayer {
+                // A partially covered row can be clicked just above the floating dock.
+                val overlap = size.height + maxOf(bars.getBottom(this), ime.getBottom(this)) - expansion.spaceBelow
+                translationY = overlap.coerceAtLeast(0f) * expansion.progress()
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(uncover).onSizeChanged { bottomHeight = it.height }, content = bottomBar)
         }
     }
 }

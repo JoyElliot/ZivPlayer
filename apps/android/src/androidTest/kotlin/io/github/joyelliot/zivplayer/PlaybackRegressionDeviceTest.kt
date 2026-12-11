@@ -2,6 +2,7 @@
 package io.github.joyelliot.zivplayer
 
 import android.content.ComponentName
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -75,14 +76,32 @@ class PlaybackRegressionDeviceTest {
             }
         }
         try {
+            activity.waitUntil(10_000) { onMain { vm.controller.value?.isConnected == true } }
+            val selection = onMain { ViewModelProvider(activity.activity)[MediaSelectionViewModel::class.java] }
             started = SystemClock.elapsedRealtime()
+            activity.mainClock.autoAdvance = false
             row.performClick()
+            val sequence = PlaybackRequestSequencer.current()
+            activity.waitUntil(15_000) { onMain { selection.pendingPlayback.value?.requestId == sequence } }
+            activity.mainClock.advanceTimeBy(96)
+            activity.waitUntil(15_000) { onMain { vm.playerState.value.let {
+                it.playbackRequestSequence == sequence && it.hasVideo && it.orientationAspectRatio != null
+            } } }
+            activity.onNodeWithTag("home_cover_opening").assertExists()
+            onMain { assertFalse("The prepared video must stay paused during the row expansion", vm.controller.value!!.playWhenReady) }
+            activity.mainClock.autoAdvance = true
             activity.waitUntil(15_000) { onMain { vm.playerState.value.let { it.sourceUri == source && it.hasVideo } } }
             observations += "videoObservedMs=${SystemClock.elapsedRealtime() - started}"
             val rotate = app.getString(io.github.joyelliot.zivplayer.feature.player.R.string.player_rotate)
             activity.waitUntil(10_000) { activity.onAllNodesWithContentDescription(rotate).fetchSemanticsNodes().isNotEmpty() }
             observations += "expandedControlsMs=${SystemClock.elapsedRealtime() - started}"
             activity.waitUntil(10_000) { onMain { vm.controller.value?.isPlaying == true } }
+            val aspect = onMain { checkNotNull(vm.playerState.value.orientationAspectRatio) }
+            if (aspect != 1f && !activity.activity.isInMultiWindowMode) {
+                val orientation = if (aspect > 1f) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+                onMain { org.junit.Assert.assertEquals("System orientation when playback starts", orientation,
+                    activity.activity.resources.configuration.orientation) }
+            }
             activity.waitUntil(10_000) { onMain { VideoSurfaceRequests.renderedFrame.value?.matches(vm.playerState.value) == true } }
             activity.onNodeWithTag("home_cover_opening").assertDoesNotExist()
             val before = onMain { vm.controller.value!!.currentPosition }
@@ -95,6 +114,7 @@ class PlaybackRegressionDeviceTest {
             }
             capture("playback-regression-library.png")
         } finally {
+            activity.mainClock.autoAdvance = true
             onMain { observer.cancel(); scope.cancel(); vm.pause() }
             File(app.cacheDir, "playback-regression-startup.txt").writeText(observations.joinToString("\n"))
         }

@@ -31,6 +31,7 @@ import io.github.joyelliot.zivplayer.feature.player.PlayerQueueUiItem
 import io.github.joyelliot.zivplayer.feature.player.PlayerTrackKind
 import io.github.joyelliot.zivplayer.feature.player.PlayerTrackUiItem
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
+import io.github.joyelliot.zivplayer.platform.playback.forPlaybackQueueItem
 import io.github.joyelliot.zivplayer.platform.playback.SubtitleRequestContract
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackService
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackDiagnosticsContract
@@ -516,6 +517,9 @@ class PlaybackControllerViewModel(
             else -> PlayerPlaybackStatus.PAUSED
         }
         val currentMediaId = currentItem?.mediaId
+        val queueItemId = currentItem?.mediaMetadata?.extras?.getString(PlaybackRequestMetadata.QUEUE_ITEM_EXTRA)
+        val currentTracks = player.currentTracks.forPlaybackQueueItem(queueItemId)
+        val identity = if (queueItemId != null) speedIdentity(player)?.toString() else null
         if (currentMediaId != subtitleMessageMediaId ||
             currentItem?.mediaMetadata?.extras?.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) != subtitleMessageSequence) {
             subtitleMessage = null
@@ -530,7 +534,7 @@ class PlaybackControllerViewModel(
             playbackStatus = playbackStatus,
             mediaId = currentMediaId,
             sourceUri = (currentItem?.localConfiguration?.uri ?: currentItem?.requestMetadata?.mediaUri)?.toString(),
-            playbackIdentity = speedIdentity(player)?.toString(),
+            playbackIdentity = identity,
             playbackRequestSequence = currentItem?.mediaMetadata?.extras?.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) ?: 0L,
             queueIndex = player.currentMediaItemIndex,
             queue = if (!rebuildQueue) mutablePlayerState.value.queue else (0 until player.mediaItemCount).map { index ->
@@ -569,11 +573,12 @@ class PlaybackControllerViewModel(
             canSetRepeat = currentItem != null &&
                 player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE),
             canRenderVideo = player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE),
-            hasVideo = currentItem != null && player.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 },
-            videoAspectRatio = player.currentTracks.videoDisplayAspectRatio(),
-            orientationAspectRatio = if (currentItem != null)
-                player.currentTracks.knownVideoDisplayAspectRatio() else null,
-            tracks = if (!rebuildTracks) mutablePlayerState.value.tracks else player.currentTracks.groups.mapNotNull { group ->
+            hasVideo = currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 },
+            videoAspectRatio = currentTracks.videoDisplayAspectRatio(),
+            orientationAspectRatio = currentTracks.knownVideoDisplayAspectRatio(),
+            tracks = if (currentTracks.groups.isEmpty()) emptyList()
+            else if (!rebuildTracks && identity == mutablePlayerState.value.playbackIdentity) mutablePlayerState.value.tracks
+            else currentTracks.groups.mapNotNull { group ->
                 val kind = when (group.type) {
                     C.TRACK_TYPE_AUDIO -> PlayerTrackKind.AUDIO
                     C.TRACK_TYPE_TEXT -> PlayerTrackKind.SUBTITLE

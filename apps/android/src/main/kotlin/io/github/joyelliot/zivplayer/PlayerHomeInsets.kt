@@ -24,7 +24,7 @@ internal class PlayerHomeInsetLatch {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun rememberPlayerHomeInsets(basis: PlayerRotationBasis?, canvas: PlayerCanvasGeometry): ZivInsetSources {
+internal fun rememberPlayerHomeInsets(basis: PlayerRotationBasis?, canvas: PlayerCanvasGeometry, openingImeBottom: Int? = null): ZivInsetSources {
     val bars = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
     val navigation = WindowInsets.navigationBarsIgnoringVisibility
     val ime = WindowInsets.ime
@@ -34,6 +34,7 @@ internal fun rememberPlayerHomeInsets(basis: PlayerRotationBasis?, canvas: Playe
     val navLatch = remember(canvas.width, canvas.height, density) { PlayerHomeInsetLatch() }
     val currentCanvas = rememberUpdatedState(canvas)
     val hold = rememberUpdatedState(basis != null)
+    val keyboardAtClick = rememberUpdatedState(openingImeBottom)
     // The provider is static: replacing its value invalidates the entire retained home tree.
     // Observe handoff changes only in inset getters, where they schedule layout as needed.
     return remember(view, bars, navigation, ime, barsLatch, navLatch) {
@@ -62,7 +63,7 @@ internal fun rememberPlayerHomeInsets(basis: PlayerRotationBasis?, canvas: Playe
             override fun getTop(density: Density) = if (hold.value) 0 else ime.getTop(density)
             override fun getRight(density: Density, layoutDirection: LayoutDirection) =
                 if (hold.value) 0 else ime.getRight(density, layoutDirection)
-            override fun getBottom(density: Density) = if (hold.value) 0 else ime.getBottom(density)
+            override fun getBottom(density: Density) = keyboardAtClick.value ?: if (hold.value) 0 else ime.getBottom(density)
         }
         ZivInsetSources(stableBars.union(keyboard), stableBars, stableNavigation, keyboard)
     }
