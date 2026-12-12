@@ -36,34 +36,51 @@ internal fun rememberPlayerHomeInsets(basis: PlayerRotationBasis?, canvas: Playe
     val hold = rememberUpdatedState(basis != null)
     val keyboardAtClick = rememberUpdatedState(openingImeBottom)
     // The provider is static: replacing its value invalidates the entire retained home tree.
-    // Observe handoff changes only in inset getters, where they schedule layout as needed.
-    return remember(view, bars, navigation, ime, barsLatch, navLatch) {
-        fun stable(source: WindowInsets, types: Int, latch: PlayerHomeInsetLatch) = object : WindowInsets {
-            fun area(density: Density): PlayerSafeArea {
-                val canvas = currentCanvas.value
-                val observed = PlayerSafeArea(source.getLeft(density, LayoutDirection.Ltr), source.getTop(density),
-                    source.getRight(density, LayoutDirection.Ltr), source.getBottom(density))
+    // Derive structural pixel values so toggling hold/openingImeBottom never invalidates
+    // ZivHomeScaffold layout when the resolved inset pixels are unchanged (e.g. IME=0 -> 0).
+    return remember(view, bars, navigation, ime, barsLatch, navLatch, density) {
+        fun stable(source: WindowInsets, types: Int, latch: PlayerHomeInsetLatch): WindowInsets {
+            val resolvedArea = derivedStateOf {
+                val activeCanvas = currentCanvas.value
+                val observed = PlayerSafeArea(
+                    source.getLeft(density, LayoutDirection.Ltr),
+                    source.getTop(density),
+                    source.getRight(density, LayoutDirection.Ltr),
+                    source.getBottom(density),
+                )
                 val snapshot = view.rootWindowInsets
                 val frame = if (Build.VERSION.SDK_INT >= 35) snapshot?.frame else null
-                val ready = snapshot != null && (frame == null || frame.width == canvas.windowWidth && frame.height == canvas.windowHeight)
+                val ready = snapshot != null && (frame == null || frame.width == activeCanvas.windowWidth && frame.height == activeCanvas.windowHeight)
                 val native = snapshot?.getInsetsIgnoringVisibility(types)
-                return latch.resolve(native?.let { PlayerSafeArea(it.left, it.top, it.right, it.bottom) } ?: observed,
-                    ready, hold.value, canvas.turns)
+                latch.resolve(
+                    native?.let { PlayerSafeArea(it.left, it.top, it.right, it.bottom) } ?: observed,
+                    ready,
+                    hold.value,
+                    activeCanvas.turns,
+                )
             }
-            override fun getLeft(density: Density, layoutDirection: LayoutDirection) = area(density).left
-            override fun getTop(density: Density) = area(density).top
-            override fun getRight(density: Density, layoutDirection: LayoutDirection) = area(density).right
-            override fun getBottom(density: Density) = area(density).bottom
+            return object : WindowInsets {
+                override fun getLeft(density: Density, layoutDirection: LayoutDirection) = resolvedArea.value.left
+                override fun getTop(density: Density) = resolvedArea.value.top
+                override fun getRight(density: Density, layoutDirection: LayoutDirection) = resolvedArea.value.right
+                override fun getBottom(density: Density) = resolvedArea.value.bottom
+            }
         }
         val stableBars = stable(bars, Type.systemBars() or Type.displayCutout(), barsLatch)
         val stableNavigation = stable(navigation, Type.navigationBars(), navLatch)
+        val resolvedKeyboard = derivedStateOf {
+            val held = hold.value
+            val left = if (held) 0 else ime.getLeft(density, LayoutDirection.Ltr)
+            val top = if (held) 0 else ime.getTop(density)
+            val right = if (held) 0 else ime.getRight(density, LayoutDirection.Ltr)
+            val bottom = keyboardAtClick.value ?: if (held) 0 else ime.getBottom(density)
+            PlayerSafeArea(left, top, right, bottom)
+        }
         val keyboard = object : WindowInsets {
-            override fun getLeft(density: Density, layoutDirection: LayoutDirection) =
-                if (hold.value) 0 else ime.getLeft(density, layoutDirection)
-            override fun getTop(density: Density) = if (hold.value) 0 else ime.getTop(density)
-            override fun getRight(density: Density, layoutDirection: LayoutDirection) =
-                if (hold.value) 0 else ime.getRight(density, layoutDirection)
-            override fun getBottom(density: Density) = keyboardAtClick.value ?: if (hold.value) 0 else ime.getBottom(density)
+            override fun getLeft(density: Density, layoutDirection: LayoutDirection) = resolvedKeyboard.value.left
+            override fun getTop(density: Density) = resolvedKeyboard.value.top
+            override fun getRight(density: Density, layoutDirection: LayoutDirection) = resolvedKeyboard.value.right
+            override fun getBottom(density: Density) = resolvedKeyboard.value.bottom
         }
         ZivInsetSources(stableBars.union(keyboard), stableBars, stableNavigation, keyboard)
     }

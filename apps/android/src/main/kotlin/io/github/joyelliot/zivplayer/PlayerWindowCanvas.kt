@@ -12,6 +12,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
@@ -35,17 +36,20 @@ internal fun PlayerWindowCanvas(
             latch.measure(basis, observed, constraints.maxWidth, constraints.maxHeight, activity?.isInMultiWindowMode == true)
         } else PlayerCanvasGeometry(constraints.maxWidth, constraints.maxHeight, 0)
         SideEffect { if (basis != null && !pictureInPicture) onWindowRotation(latch.rotation) }
-        Layout(content = { content(geometry) }) { measurables, window ->
-            val children = measurables.map { it.measure(Constraints.fixed(geometry.width, geometry.height)) }
-            layout(window.maxWidth, window.maxHeight) {
-                children.forEach { child ->
-                    child.placeWithLayer((window.maxWidth - geometry.width) / 2,
-                        (window.maxHeight - geometry.height) / 2) {
-                        rotationZ = geometry.compensation
+        val measurePolicy = remember(geometry) {
+            MeasurePolicy { measurables, window ->
+                val children = measurables.map { it.measure(Constraints.fixed(geometry.width, geometry.height)) }
+                layout(window.maxWidth, window.maxHeight) {
+                    children.forEach { child ->
+                        child.placeWithLayer((window.maxWidth - geometry.width) / 2,
+                            (window.maxHeight - geometry.height) / 2) {
+                            rotationZ = geometry.compensation
+                        }
                     }
                 }
             }
         }
+        Layout(content = { content(geometry) }, measurePolicy = measurePolicy)
     }
 }
 

@@ -10,14 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -30,7 +29,7 @@ import io.github.joyelliot.zivplayer.designsystem.rememberZivWindowCorners
 import io.github.joyelliot.zivplayer.designsystem.zivHomeExpansionColors
 import kotlin.math.roundToInt
 
-private const val ROW_CONTENT_FADE_END = 0.42f
+private const val ROW_CONTENT_FADE_END = 0.36f
 
 /** Ease-out darkening curve that melts the anchored clicked row cleanly into pure black. */
 internal fun homeRowExpansionDarken(progress: Float): Float {
@@ -70,6 +69,13 @@ internal fun HomeRowExpansionLayout(
     }
     val dockAnchor = remember { ZivHomeDockAnchor() }
     val homeLayer = rememberGraphicsLayer()
+    // Rasterize the resting home screen once into a single GPU texture during expansion, and
+    // revert to Auto at rest so the full-screen offscreen RenderTarget is released immediately.
+    homeLayer.compositingStrategy = if (activeOrigin != null) {
+        CompositingStrategy.Offscreen
+    } else {
+        CompositingStrategy.Auto
+    }
     val snapshot = remember { HomeExpansionSnapshotState() }
     val cardPath = remember { Path() }
     val innerRowPath = remember { Path() }
@@ -128,9 +134,7 @@ internal fun HomeRowExpansionLayout(
                             ),
                         )
                         drawRect(backgroundColor)
-                        clipPath(cardPath) {
-                            drawRect(Color.Black)
-                        }
+                        drawPath(cardPath, color = Color.Black)
                         return@drawWithContent
                     }
 
@@ -197,52 +201,41 @@ internal fun HomeRowExpansionLayout(
                             ),
                         )
                         val darken = homeRowExpansionDarken(p)
-                        clipPath(cardPath) {
-                            if (darken >= 0.999f) {
-                                drawRect(
-                                    color = Color.Black,
-                                    topLeft = Offset(cardLeft, cardTop),
-                                    size = Size(cardW, cardH),
+                        // Avoid nested clipPath(RoundRect) inside clipPath(RoundRect), which forces
+                        // Skia into a CPU SW Path Mask upload every frame. Since innerRowPath lies
+                        // strictly inside cardPath, draw card fill -> single non-nested row clip ->
+                        // darkening scrim in three pure GPU fast-path operations.
+                        if (darken >= 0.999f) {
+                            drawPath(cardPath, color = Color.Black)
+                        } else {
+                            drawPath(cardPath, color = cardSurfaceColor)
+                            val rowW = rowRight - rowLeft
+                            val rowH = rowBottom - rowTop
+                            if (rowW > 1f && rowH > 1f) {
+                                // Trim 1px once moving so original light-background AA fringe never leaks into the card.
+                                val trim = (p * 10f).coerceIn(0f, 1f)
+                                val innerLeft = rowLeft + trim
+                                val innerTop = rowTop + trim
+                                val innerRight = (rowRight - trim).coerceAtLeast(innerLeft)
+                                val innerBottom = (rowBottom - trim).coerceAtLeast(innerTop)
+                                val innerMaxR = minOf(innerRight - innerLeft, innerBottom - innerTop) * 0.5f
+                                val innerR = CornerRadius((startRadius - trim).coerceIn(0f, innerMaxR))
+                                innerRowPath.rewind()
+                                innerRowPath.addRoundRect(
+                                    RoundRect(
+                                        left = innerLeft,
+                                        top = innerTop,
+                                        right = innerRight,
+                                        bottom = innerBottom,
+                                        cornerRadius = innerR,
+                                    ),
                                 )
-                            } else {
-                                drawRect(
-                                    color = cardSurfaceColor,
-                                    topLeft = Offset(cardLeft, cardTop),
-                                    size = Size(cardW, cardH),
-                                )
-                                val rowW = rowRight - rowLeft
-                                val rowH = rowBottom - rowTop
-                                if (rowW > 1f && rowH > 1f) {
-                                    // Trim 1px once moving so original light-background AA fringe never leaks into the card.
-                                    val trim = (p * 10f).coerceIn(0f, 1f)
-                                    val innerLeft = rowLeft + trim
-                                    val innerTop = rowTop + trim
-                                    val innerRight = (rowRight - trim).coerceAtLeast(innerLeft)
-                                    val innerBottom = (rowBottom - trim).coerceAtLeast(innerTop)
-                                    val innerMaxR = minOf(innerRight - innerLeft, innerBottom - innerTop) * 0.5f
-                                    val innerR = CornerRadius((startRadius - trim).coerceIn(0f, innerMaxR))
-                                    innerRowPath.rewind()
-                                    innerRowPath.addRoundRect(
-                                        RoundRect(
-                                            left = innerLeft,
-                                            top = innerTop,
-                                            right = innerRight,
-                                            bottom = innerBottom,
-                                            cornerRadius = innerR,
-                                        ),
-                                    )
-                                    clipPath(innerRowPath) {
-                                        drawLayer(homeLayer)
-                                    }
+                                clipPath(innerRowPath) {
+                                    drawLayer(homeLayer)
                                 }
-                                if (darken > 0.001f) {
-                                    drawRect(
-                                        color = Color.Black,
-                                        topLeft = Offset(cardLeft, cardTop),
-                                        size = Size(cardW, cardH),
-                                        alpha = darken,
-                                    )
-                                }
+                            }
+                            if (darken > 0.001f) {
+                                drawPath(cardPath, color = Color.Black, alpha = darken)
                             }
                         }
                     }

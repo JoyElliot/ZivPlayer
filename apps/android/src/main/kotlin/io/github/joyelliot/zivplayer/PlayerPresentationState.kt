@@ -3,12 +3,16 @@
 package io.github.joyelliot.zivplayer
 
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private val VideoRowExpansionEasing = CubicBezierEasing(0.22f, 0.0f, 0.0f, 1.0f)
 
 /** A new gesture takes over the current frame, including an unfinished spring. */
 @Stable
@@ -42,7 +46,7 @@ internal class PlayerPresentationState(private val scope: CoroutineScope, initia
         animation?.cancel()
         dragging = false
         animation = scope.launch {
-            val motion = if (fromVideoRow) spring(dampingRatio = 1f, stiffness = 560f, visibilityThreshold = 0.004f)
+            val motion = if (fromVideoRow) tween<Float>(durationMillis = 300, easing = VideoRowExpansionEasing)
                 else spring(dampingRatio = 1f, stiffness = if (rotating) 260f else 420f, visibilityThreshold = 0.001f)
             AnimationState(progress, initialVelocity.coerceIn(-4f, 4f)).animateTo(if (expanded) 1f else 0f, motion) {
                 progress = value.coerceIn(0f, 1f)

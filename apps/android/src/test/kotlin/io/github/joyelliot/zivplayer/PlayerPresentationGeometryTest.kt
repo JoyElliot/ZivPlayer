@@ -16,10 +16,10 @@ class PlayerPresentationGeometryTest {
 
     @Test fun rowExpansionDarkeningIsMonotonicAndReachesBlackEarly() {
         assertEquals(0f, homeRowExpansionDarken(0f), 0.0001f)
-        val early = homeRowExpansionDarken(0.15f)
-        val mid = homeRowExpansionDarken(0.30f)
+        val early = homeRowExpansionDarken(0.12f)
+        val mid = homeRowExpansionDarken(0.24f)
         assertTrue("Expected smooth progressive darkening: early=$early mid=$mid", early in 0.4f..0.7f && mid > early)
-        assertEquals(1f, homeRowExpansionDarken(0.42f), 0.0001f)
+        assertEquals(1f, homeRowExpansionDarken(0.36f), 0.0001f)
         assertEquals(1f, homeRowExpansionDarken(1f), 0.0001f)
     }
     @Test fun coverOpeningStartsAtExactCroppedTileAndEndsAtVideoFrame() {

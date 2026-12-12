@@ -469,22 +469,25 @@ fun ZivPlayerApp(
     val launchSubtitle: () -> Unit = {
         if (onBeginSubtitleSelection()) openSubtitle.launch(arrayOf("*/*"))
     }
-    val videoOptions = if (settings != null) {
-        VideoFit.entries.map { fit ->
-            PlayerQuickOption(
-                fit.name,
-                stringResource(
+    val fitInsideLabel = stringResource(R.string.video_fit_inside)
+    val fitCropLabel = stringResource(R.string.video_fit_crop)
+    val fitStretchLabel = stringResource(R.string.video_fit_stretch)
+    val videoOptions = remember(settings != null, preferences.options.videoFit, fitInsideLabel, fitCropLabel, fitStretchLabel) {
+        if (settings != null) {
+            VideoFit.entries.map { fit ->
+                PlayerQuickOption(
+                    fit.name,
                     when (fit) {
-                        VideoFit.FIT -> R.string.video_fit_inside
-                        VideoFit.FILL -> R.string.video_fit_crop
-                        VideoFit.STRETCH -> R.string.video_fit_stretch
+                        VideoFit.FIT -> fitInsideLabel
+                        VideoFit.FILL -> fitCropLabel
+                        VideoFit.STRETCH -> fitStretchLabel
                     },
-                ),
-                preferences.options.videoFit == fit,
-            )
+                    preferences.options.videoFit == fit,
+                )
+            }
+        } else {
+            emptyList()
         }
-    } else {
-        emptyList()
     }
     val selectVideoFit: (String) -> Unit = { id ->
         VideoFit.entries.firstOrNull { it.name == id }?.let { fit ->

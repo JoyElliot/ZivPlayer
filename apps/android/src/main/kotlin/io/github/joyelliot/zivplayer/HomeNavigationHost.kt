@@ -239,8 +239,9 @@ internal fun HomeNavigationHost(
     if (frozenMiniFallback.active != showMiniVideoFallback) frozenMiniFallback.active = showMiniVideoFallback
     if (frozenMiniFallback.artwork !== fallbackArtwork) frozenMiniFallback.artwork = fallbackArtwork
 
+    val freezeHome = rowOpening || (!homeInteractive && !presentation.dragging && presentation.atExpanded)
     val snapshotRef = remember { HomeContentSnapshotRef() }
-    val activeSnapshot = if (rowOpening && snapshotRef.value != null) {
+    val activeSnapshot = if (freezeHome && snapshotRef.value != null) {
         snapshotRef.value!!
     } else {
         HomeContentSnapshot(
