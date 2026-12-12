@@ -515,12 +515,13 @@ fun FullscreenPlayerScreen(
                             if (isBrightness) R.string.player_brightness_description else R.string.player_volume_description,
                             percent,
                         )
+                        val levelAccentColor = if (isBrightness) Color(0xFFFFDF7A) else Color(0xFF7AD2FF)
                         Row(
                             Modifier
                                 .semantics { contentDescription = hudDescription }
                                 .clip(ZivShapes.Capsule)
-                                .background(PlayerTopHudBackground)
-                                .border(0.75.dp, PlayerTopHudBorder, ZivShapes.Capsule)
+                                .background(Color(0x94161B24))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.20f), ZivShapes.Capsule)
                                 .padding(horizontal = 15.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -528,21 +529,21 @@ fun FullscreenPlayerScreen(
                             ZivPlaybackGlyph(
                                 if (isBrightness) ZivPlaybackIcon.BRIGHTNESS else ZivPlaybackIcon.VOLUME,
                                 Modifier.size(18.dp),
-                                color = if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF),
+                                color = levelAccentColor,
                             )
                             Box(
                                 Modifier
                                     .width(108.dp)
-                                    .height(5.dp)
+                                    .height(5.5.dp)
                                     .clip(ZivShapes.Capsule)
-                                    .background(Color.White.copy(alpha = 0.24f)),
+                                    .background(Color.White.copy(alpha = 0.30f)),
                             ) {
                                 Box(
                                     Modifier
                                         .fillMaxHeight()
                                         .fillMaxWidth(animatedFill)
                                         .clip(ZivShapes.Capsule)
-                                        .background(if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF)),
+                                        .background(levelAccentColor),
                                 )
                             }
                             BasicText(
@@ -551,14 +552,14 @@ fun FullscreenPlayerScreen(
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = Color.White,
-                                    fontSize = 13.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum",
                                     textAlign = TextAlign.End,
                                     shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.35f),
+                                        color = Color.Black.copy(alpha = 0.45f),
                                         offset = Offset(0f, 1f),
-                                        blurRadius = 3f,
+                                        blurRadius = 4f,
                                     ),
                                 ),
                             )
