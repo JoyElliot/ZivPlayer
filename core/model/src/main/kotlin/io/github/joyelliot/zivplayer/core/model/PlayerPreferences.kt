@@ -73,6 +73,7 @@ data class PlayerPreferences(
     val seekStepSeconds: Int = 10,
     val options: PlaybackOptions = PlaybackOptions(),
     val navigationStyle: NavigationStyle = NavigationStyle.LIQUID_GLASS,
+    val skipHiddenFiles: Boolean = true,
 ) {
     init { require(seekStepSeconds in 5..60) }
 }

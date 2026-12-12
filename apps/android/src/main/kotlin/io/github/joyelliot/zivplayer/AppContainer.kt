@@ -47,6 +47,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -120,7 +121,11 @@ class DefaultAppContainer(
     }
 
     private val mediaStoreLibrary: MediaStoreLibrary by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        MediaStoreLibrary(application, StorageAccessCapability::hasAllFilesAccess)
+        MediaStoreLibrary(
+            context = application,
+            hasAllFilesAccess = StorageAccessCapability::hasAllFilesAccess,
+            skipHiddenFilesFlow = storedPreferences.preferences.map { it.skipHiddenFiles },
+        )
     }
 
     private val sidecarSubtitleResolver: SidecarSubtitleResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

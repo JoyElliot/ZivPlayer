@@ -87,6 +87,9 @@ fun LibraryScreen(
     onBatchHidden: ((List<LibraryMedia>, Boolean) -> Unit)? = null,
     onShareMedia: ((List<LibraryMedia>) -> Unit)? = null,
     onDeleteMedia: ((List<LibraryMedia>) -> Unit)? = null,
+    supportsAllFilesAccess: Boolean = false,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccessSettings: (() -> Unit)? = null,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -392,17 +395,38 @@ fun LibraryScreen(
                             }
                         }
                         if (isActiveTarget && !loading && branchDirectories.isEmpty()) item {
+                            val preferAllFiles = supportsAllFilesAccess && !allFilesAccessGranted &&
+                                onOpenAllFilesAccessSettings != null && mediaAccess == MediaStoreAccessState.DENIED
                             val canGrantMedia = mediaAccess == MediaStoreAccessState.DENIED && onRequestMediaAccess != null
                             ZivEmptyState(
                                 icon = ZivPlaybackIcon.FOLDER,
                                 message = stringResource(
                                     when {
+                                        preferAllFiles -> R.string.library_all_files_access_hint
                                         canGrantMedia -> R.string.library_media_access_hint
                                         folders.isEmpty() -> R.string.library_folder_hint
                                         else -> R.string.library_empty
                                     },
                                 ),
                                 action = when {
+                                    preferAllFiles -> ({
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ZivPrimaryButton(
+                                                stringResource(R.string.library_allow_all_files_access),
+                                                onOpenAllFilesAccessSettings,
+                                            )
+                                            if (onRequestMediaAccess != null) {
+                                                ZivSecondaryButton(
+                                                    stringResource(R.string.library_allow_media_only),
+                                                    onRequestMediaAccess,
+                                                )
+                                            }
+                                            ZivSecondaryButton(stringResource(R.string.library_add_folder), onAddFolder)
+                                        }
+                                    })
                                     canGrantMedia -> ({
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -676,6 +700,12 @@ fun LibraryScreen(
                     if (onRefreshSystemLibrary != null && mediaAccess != MediaStoreAccessState.DENIED) {
                         ZivLibraryMenuItem(stringResource(R.string.library_refresh_device), { menu = null; onRefreshSystemLibrary() })
                     }
+                    if (supportsAllFilesAccess && !allFilesAccessGranted && onOpenAllFilesAccessSettings != null) {
+                        ZivLibraryMenuItem(
+                            stringResource(R.string.library_allow_all_files_access),
+                            { menu = null; onOpenAllFilesAccessSettings() },
+                        )
+                    }
                     if (onRequestMediaAccess != null && mediaAccess != MediaStoreAccessState.FULL) {
                         ZivLibraryMenuItem(
                             stringResource(
@@ -720,7 +750,13 @@ fun LibraryScreen(
                         if (onRefreshSystemLibrary != null) {
                             ZivLibraryMenuItem(stringResource(R.string.library_refresh_device), { menu = null; onRefreshSystemLibrary() })
                         }
-                        if (onRequestMediaAccess != null && mediaAccess != MediaStoreAccessState.FULL) {
+                        if (supportsAllFilesAccess && !allFilesAccessGranted && onOpenAllFilesAccessSettings != null) {
+                        ZivLibraryMenuItem(
+                            stringResource(R.string.library_allow_all_files_access),
+                            { menu = null; onOpenAllFilesAccessSettings() },
+                        )
+                    }
+                    if (onRequestMediaAccess != null && mediaAccess != MediaStoreAccessState.FULL) {
                             ZivLibraryMenuItem(stringResource(R.string.library_manage_access), { menu = null; onRequestMediaAccess() })
                         }
                     } else {

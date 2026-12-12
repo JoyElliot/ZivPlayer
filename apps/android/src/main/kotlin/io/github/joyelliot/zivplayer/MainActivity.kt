@@ -187,6 +187,7 @@ class MainActivity : ComponentActivity() {
             // rotation (for example when the navigation bar changes sides on Xiaomi).
             rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
         }
+        allFilesAccessGranted = StorageAccessCapability.hasAllFilesAccess()
         pendingDiagnosticJson = savedInstanceState?.getString("pending-diagnostics-export")
         if (!inPictureInPicture) changeFullscreen(fullscreen)
         val pipFilter = IntentFilter().apply {
@@ -581,6 +582,15 @@ class MainActivity : ComponentActivity() {
         pipEntryPending = false
         pipTransitioning = false
         playbackController.setDiagnosticsVisible(diagnosticsPageVisible)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val granted = StorageAccessCapability.hasAllFilesAccess()
+        if (granted != allFilesAccessGranted) {
+            allFilesAccessGranted = granted
+            library.refreshSystemLibrary()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

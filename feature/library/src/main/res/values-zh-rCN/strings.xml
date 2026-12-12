@@ -64,8 +64,11 @@
     <string name="library_folder_removed_orphaned">已移除索引，部分访问授权未能释放。</string>
     <string name="library_err_operation">媒体库操作失败。</string>
     <string name="library_allow_access">授权访问媒体</string>
+    <string name="library_allow_all_files_access">开启所有文件访问权限</string>
+    <string name="library_allow_media_only">仅授权系统媒体库</string>
     <string name="library_manage_access">管理授权</string>
     <string name="library_media_access_hint">授权访问系统媒体库以自动列出本机视频与音频，或继续手动添加自定义文件夹。</string>
+    <string name="library_all_files_access_hint">开启所有文件访问权限后将优先读取媒体库缓存再全盘补全扫描，并自动匹配外挂字幕；也可仅授权系统媒体库或手动添加文件夹。</string>
     <string name="library_media_access_banner">授权访问系统媒体库以自动显示本机视频与音频。</string>
     <string name="library_partial_access_hint">当前仅显示已选中的部分本机视频，可随时管理授权范围。</string>
     <string name="library_refresh_device">刷新本机媒体</string>

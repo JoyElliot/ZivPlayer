@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.EpochMilliseconds
 import io.github.joyelliot.zivplayer.core.media.MediaRegistration
@@ -27,6 +28,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 /** Whether the selected document can be reopened from local history after process restart. */
@@ -266,10 +269,10 @@ private class AndroidDocumentAccess(
         val grants = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
         return sourceUris.filterTo(mutableSetOf()) { source ->
             val uri = Uri.parse(source)
-            if (isMediaStoreUri(uri)) {
-                hasMediaStoreReadPermission(uri)
-            } else {
-                grants.any { grantCoversDocument(it, uri) }
+            when {
+                isReadableLocalFileUri(uri) -> true
+                isMediaStoreUri(uri) -> hasMediaStoreReadPermission(uri)
+                else -> grants.any { grantCoversDocument(it, uri) }
             }
         }
     }
@@ -279,6 +282,13 @@ private class AndroidDocumentAccess(
         mayTakeNewGrant: Boolean,
     ): PersistedReadGrant {
         val uri = Uri.parse(sourceUri)
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            return if (isReadableLocalFileUri(uri)) {
+                PersistedReadGrant.PREEXISTING
+            } else {
+                PersistedReadGrant.UNAVAILABLE
+            }
+        }
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
             return PersistedReadGrant.UNAVAILABLE
         }
@@ -310,7 +320,7 @@ private class AndroidDocumentAccess(
 
     override fun releasePersistedReadGrant(sourceUri: String): Boolean {
         val uri = Uri.parse(sourceUri)
-        if (isMediaStoreUri(uri)) {
+        if (uri.scheme == ContentResolver.SCHEME_FILE || isMediaStoreUri(uri)) {
             return true
         }
         val permissions = persistedPermissions(uri).getOrElse { return false }
@@ -331,6 +341,16 @@ private class AndroidDocumentAccess(
 
     override fun readDetails(sourceUri: String): MediaDocumentDetails {
         val uri = Uri.parse(sourceUri)
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val file = uri.path?.let(::File)
+            val displayName = file?.name?.takeUnless(String::isBlank)
+            val ext = displayName?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
+            val mimeType = if (ext.isNotEmpty()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+            return MediaDocumentDetails(
+                mimeType = mimeType,
+                metadata = MediaMetadata(title = displayName),
+            )
+        }
         val mimeType = runCatching { contentResolver.getType(uri) }
             .getOrNull()
             ?.takeUnless(String::isBlank)
@@ -354,6 +374,15 @@ private class AndroidDocumentAccess(
             mimeType = mimeType,
             metadata = MediaMetadata(title = displayName),
         )
+    }
+
+    private fun isReadableLocalFileUri(uri: Uri): Boolean {
+        if (uri.scheme != ContentResolver.SCHEME_FILE || !hasAllFilesAccess()) return false
+        val path = uri.path?.takeIf { it.isNotBlank() } ?: return false
+        return runCatching {
+            val file = File(path)
+            file.isFile && file.canRead()
+        }.getOrDefault(false)
     }
 
     private fun isMediaStoreUri(uri: Uri): Boolean =

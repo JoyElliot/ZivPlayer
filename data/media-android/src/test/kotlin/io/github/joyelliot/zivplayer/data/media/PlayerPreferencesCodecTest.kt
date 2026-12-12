@@ -97,4 +97,13 @@ class PlayerPreferencesCodecTest {
         PlayerPreferencesCodec.encode(removed, stored)
         assertEquals(removed, PlayerPreferencesCodec.decode(stored))
     }
+
+    @Test fun skipHiddenFilesDefaultsTrueAndRoundTripsCleanly() {
+        val stored = mutablePreferencesOf()
+        assertTrue(PlayerPreferencesCodec.decode(stored).skipHiddenFiles)
+        PlayerPreferencesCodec.encode(PlayerPreferences(skipHiddenFiles = false), stored)
+        assertFalse(PlayerPreferencesCodec.decode(stored).skipHiddenFiles)
+        PlayerPreferencesCodec.encode(PlayerPreferences(skipHiddenFiles = true), stored)
+        assertTrue(PlayerPreferencesCodec.decode(stored).skipHiddenFiles)
+    }
 }

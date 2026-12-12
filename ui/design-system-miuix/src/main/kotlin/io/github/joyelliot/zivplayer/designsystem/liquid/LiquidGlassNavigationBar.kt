@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -446,7 +447,22 @@ internal fun LiquidGlassNavigationBar(
                 verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                 horizontalAlignment = CenterHorizontally,
             ) {
-                ZivPlaybackGlyph(item.icon, Modifier.size(22.dp), color = LocalContentColor.current)
+                Box(contentAlignment = Alignment.Center) {
+                    ZivPlaybackGlyph(item.icon, Modifier.size(22.dp), color = LocalContentColor.current)
+                    if (item.showBadge) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 4.dp, y = (-2).dp)
+                                .size(7.dp)
+                                .background(
+                                    io.github.joyelliot.zivplayer.designsystem.ZivAttentionDotColor,
+                                    CircleShape,
+                                )
+                                .then(if (!filledIcons) Modifier.testTag("${item.testTag}_badge") else Modifier),
+                        )
+                    }
+                }
                 Text(
                     text = item.label,
                     color = LocalContentColor.current,

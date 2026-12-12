@@ -325,12 +325,13 @@ private fun HomeNavigationContent(
     val audioLabel = stringResource(io.github.joyelliot.zivplayer.feature.library.R.string.library_audio)
     val queueLabel = stringResource(io.github.joyelliot.zivplayer.feature.player.R.string.player_queue_title)
     val settingsLabel = stringResource(io.github.joyelliot.zivplayer.feature.settings.R.string.settings_title)
-    val navItems = remember(videoLabel, audioLabel, queueLabel, settingsLabel) {
+    val showSettingsAllFilesBadge = supportsAllFilesAccess && !allFilesAccessGranted
+    val navItems = remember(videoLabel, audioLabel, queueLabel, settingsLabel, showSettingsAllFilesBadge) {
         listOf(
             ZivNavigationItem(videoLabel, ZivPlaybackIcon.PLAY, "app_video"),
             ZivNavigationItem(audioLabel, ZivPlaybackIcon.AUDIO, "app_audio"),
             ZivNavigationItem(queueLabel, ZivPlaybackIcon.LIST, "app_queue"),
-            ZivNavigationItem(settingsLabel, ZivPlaybackIcon.SETTINGS, "app_settings"),
+            ZivNavigationItem(settingsLabel, ZivPlaybackIcon.SETTINGS, "app_settings", showBadge = showSettingsAllFilesBadge),
         )
     }
     val onSelectTab = remember(actions) { { index: Int -> actions.onSelectHome(homeDestinations[index]) } }
@@ -516,6 +517,9 @@ private fun HomeNavigationContent(
                                     onBatchHidden = library?.let { vm -> { items, hidden -> vm.setHiddenBatch(items, hidden) } },
                                     onShareMedia = onShareMedia,
                                     onDeleteMedia = onDeleteMedia,
+                                    supportsAllFilesAccess = supportsAllFilesAccess,
+                                    allFilesAccessGranted = allFilesAccessGranted,
+                                    onOpenAllFilesAccessSettings = onOpenAllFilesAccessSettings,
                                 )
                             }
 
@@ -564,6 +568,13 @@ private fun HomeNavigationContent(
                                             cacheNotice = clearedText
                                         }
                                     },
+                                    skipHiddenFiles = preferences.skipHiddenFiles,
+                                    onSkipHiddenFilesChange = settings?.let { vm ->
+                                        { enabled -> vm.update { it.copy(skipHiddenFiles = enabled) } }
+                                    },
+                                    supportsAllFilesAccess = supportsAllFilesAccess,
+                                    allFilesAccessGranted = allFilesAccessGranted,
+                                    onOpenAllFilesAccessSettings = onOpenAllFilesAccessSettings,
                                 )
                             }
 

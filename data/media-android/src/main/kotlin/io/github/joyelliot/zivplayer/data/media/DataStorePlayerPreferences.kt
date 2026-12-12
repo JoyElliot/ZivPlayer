@@ -51,6 +51,7 @@ internal object PlayerPreferencesCodec {
             rememberTrackSelection = boolean("remember-tracks", true),
             defaultPlaybackRate = PlaybackRatePermille(integer("speed", 1000, 250..4000)),
             seekStepSeconds = integer("seek-step", 10, 5..60),
+            skipHiddenFiles = boolean("skip-hidden-files", true),
             options = PlaybackOptions(
                 decoder = enum(p, "decoder", DecoderMode.AUTOMATIC),
                 videoFit = enum(p, "video-fit", VideoFit.FIT),
@@ -95,6 +96,7 @@ internal object PlayerPreferencesCodec {
         boolean("remember-tracks", value.rememberTrackSelection)
         integer("speed", value.defaultPlaybackRate.value)
         integer("seek-step", value.seekStepSeconds)
+        boolean("skip-hidden-files", value.skipHiddenFiles)
         with(value.options) {
             string("decoder", decoder.name)
             string("video-fit", videoFit.name)

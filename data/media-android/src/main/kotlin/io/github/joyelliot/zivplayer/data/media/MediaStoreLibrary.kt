@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -22,31 +23,48 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.io.File
 import java.util.Locale
 
-/** Automatic device media catalog backed by Android MediaStore with live ContentObserver updates. */
+/**
+ * Automatic device media catalog backed by Android MediaStore + local scan cache.
+ * When all-files access is granted, serves MediaStore and cached filesystem items immediately,
+ * then runs a background storage scan to pick up unindexed or .nomedia files without blocking UI.
+ */
 class MediaStoreLibrary(
     context: Context,
     private val hasAllFilesAccess: () -> Boolean = { false },
+    skipHiddenFilesFlow: Flow<Boolean> = flowOf(true),
+    private val storageRootProvider: () -> File? = {
+        runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+    },
 ) : Closeable {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = appContext.getSharedPreferences(FLAGS_PREFS, Context.MODE_PRIVATE)
+    private val scanCache = LocalMediaScanCache(File(appContext.noBackupFilesDir, SCAN_CACHE_FILE))
     private val flagsState = MutableStateFlow(readFlags())
     private val rawMedia = MutableStateFlow<List<LibraryMedia>>(emptyList())
     private val videoAccessState = MutableStateFlow(MediaStoreAccessState.DENIED)
     private val audioAccessState = MutableStateFlow(MediaStoreAccessState.DENIED)
+    @Volatile
+    private var skipHiddenFiles = true
     private val refreshRequests = MutableSharedFlow<Long>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -86,6 +104,14 @@ class MediaStoreLibrary(
         runCatching {
             resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
             resolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer)
+        }
+        scope.launch {
+            skipHiddenFilesFlow.distinctUntilChanged().collect { skip ->
+                if (skipHiddenFiles != skip) {
+                    skipHiddenFiles = skip
+                    refreshRequests.tryEmit(0L)
+                }
+            }
         }
         scope.launch {
             refreshRequests.collectLatest { debounceMs ->
@@ -128,24 +154,95 @@ class MediaStoreLibrary(
         runCatching { resolver.unregisterContentObserver(observer) }
     }
 
-    private fun reloadNow() {
-        val videoState = resolveVideoAccess()
-        val audioState = resolveAudioAccess()
+    private suspend fun reloadNow() {
+        val allFilesGranted = hasAllFilesAccess()
+        val videoState = resolveVideoAccess(allFilesGranted)
+        val audioState = resolveAudioAccess(allFilesGranted)
         videoAccessState.value = videoState
         audioAccessState.value = audioState
 
-        val items = ArrayList<LibraryMedia>()
+        val skipHidden = skipHiddenFiles
+        val mediaStoreItems = ArrayList<LibraryMedia>()
         if (videoState != MediaStoreAccessState.DENIED) {
-            queryCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, items)
+            queryCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, mediaStoreItems)
         }
-        if (audioState != MediaStoreAccessState.DENIED && items.size < MAX_MEDIA_ITEMS) {
-            queryCollection(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, items)
+        if (audioState != MediaStoreAccessState.DENIED && mediaStoreItems.size < MAX_MEDIA_ITEMS) {
+            queryCollection(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaStoreItems)
         }
-        rawMedia.value = items
+
+        // Stage 1: publish MediaStore + cached filesystem items immediately so home renders fast.
+        val cachedExtras = if (allFilesGranted) scanCache.read() else emptyList()
+        val stage1 = mergeMediaStoreAndFilesystem(mediaStoreItems, cachedExtras, skipHidden)
+        rawMedia.value = stage1
+
+        if (!allFilesGranted) return
+
+        // Stage 2: run background incremental storage walk to pick up newly added / unindexed / .nomedia files.
+        val root = storageRootProvider() ?: return
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
+        val mediaStorePathKeys = mediaStoreItems.mapTo(HashSet(mediaStoreItems.size)) {
+            normalizedMediaPathKey(it.relativePath)
+        }
+        val cachedByUri = cachedExtras.associateBy { it.sourceUri.value }
+        val scannedExtras = scanLocalStorageMedia(
+            root = root,
+            skipHiddenFiles = skipHidden,
+            existingMediaStorePaths = mediaStorePathKeys,
+            cachedByUri = cachedByUri,
+            maxItems = (MAX_MEDIA_ITEMS - mediaStoreItems.size).coerceAtLeast(0),
+            isCancelled = { !ctx.isActive },
+        )
+        ctx.ensureActive()
+
+        val stage2 = mergeMediaStoreAndFilesystem(mediaStoreItems, scannedExtras, skipHidden)
+        if (stage2 != rawMedia.value) {
+            rawMedia.value = stage2
+        }
+        if (scannedExtras != cachedExtras) {
+            scanCache.write(scannedExtras)
+        }
+
+        // Stage 2b: lazily enrich duration/resolution for newly discovered unindexed files.
+        var enrichedCount = 0
+        var anyEnriched = false
+        val enriched = scannedExtras.map { item ->
+            ctx.ensureActive()
+            if (item.durationMs != null || enrichedCount >= MAX_METADATA_PROBES_PER_PASS) {
+                item
+            } else {
+                val path = runCatching { Uri.parse(item.sourceUri.value).path }.getOrNull()
+                val file = path?.let(::File)
+                val meta = if (file != null) {
+                    enrichedCount++
+                    probeLocalMediaMetadata(file)
+                } else {
+                    null
+                }
+                if (meta != null) {
+                    anyEnriched = true
+                    item.copy(
+                        durationMs = meta.durationMs ?: item.durationMs,
+                        videoWidth = meta.videoWidth ?: item.videoWidth,
+                        videoHeight = meta.videoHeight ?: item.videoHeight,
+                    )
+                } else {
+                    item
+                }
+            }
+        }
+        if (anyEnriched) {
+            ctx.ensureActive()
+            val stage3 = mergeMediaStoreAndFilesystem(mediaStoreItems, enriched, skipHidden)
+            if (stage3 != rawMedia.value) {
+                rawMedia.value = stage3
+            }
+            scanCache.write(enriched)
+        }
     }
 
-    private fun resolveVideoAccess(): MediaStoreAccessState {
-        if (hasAllFilesAccess()) return MediaStoreAccessState.FULL
+    private fun resolveVideoAccess(allFilesGranted: Boolean): MediaStoreAccessState {
+        if (allFilesGranted) return MediaStoreAccessState.FULL
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             when {
                 hasPermission(Manifest.permission.READ_MEDIA_VIDEO) -> MediaStoreAccessState.FULL
@@ -159,8 +256,8 @@ class MediaStoreLibrary(
         }
     }
 
-    private fun resolveAudioAccess(): MediaStoreAccessState {
-        if (hasAllFilesAccess()) return MediaStoreAccessState.FULL
+    private fun resolveAudioAccess(allFilesGranted: Boolean): MediaStoreAccessState {
+        if (allFilesGranted) return MediaStoreAccessState.FULL
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (hasPermission(Manifest.permission.READ_MEDIA_AUDIO)) MediaStoreAccessState.FULL
             else MediaStoreAccessState.DENIED
@@ -331,9 +428,11 @@ class MediaStoreLibrary(
 
     private companion object {
         const val FLAGS_PREFS = "ziv_mediastore_flags"
+        const val SCAN_CACHE_FILE = "ziv_local_media_scan_cache_v1.tsv"
         const val KEY_FAVORITES = "favorite_uris"
         const val KEY_HIDDEN = "hidden_uris"
         const val MAX_MEDIA_ITEMS = 50_000
+        const val MAX_METADATA_PROBES_PER_PASS = 48
         const val OBSERVER_DEBOUNCE_MS = 400L
     }
 }

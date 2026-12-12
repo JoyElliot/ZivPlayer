@@ -105,7 +105,14 @@ fun ZivLibraryTile(icon: ZivPlaybackIcon, modifier: Modifier = Modifier, cornerR
     }
 }
 
-data class ZivNavigationItem(val label: String, val icon: ZivPlaybackIcon, val testTag: String)
+val ZivAttentionDotColor = Color(0xFFF5A623)
+
+data class ZivNavigationItem(
+    val label: String,
+    val icon: ZivPlaybackIcon,
+    val testTag: String,
+    val showBadge: Boolean = false,
+)
 
 @Composable
 fun ZivNavigationBar(items: List<ZivNavigationItem>, selectedIndex: Int, onSelect: (Int) -> Unit,
@@ -150,9 +157,21 @@ private fun SimpleNavigationBar(items: List<ZivNavigationItem>, selectedIndex: I
                         .testTag(item.testTag).padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        ZivPlaybackGlyph(item.icon, Modifier.size(23.dp).graphicsLayer {
-                            scaleX = 0.94f + emphasis * 0.06f; scaleY = scaleX
-                        }, color = lerp(colors.onSurfaceVariantSummary, colors.primary, emphasis.coerceIn(0f, 1f)))
+                        Box(contentAlignment = Alignment.Center) {
+                            ZivPlaybackGlyph(item.icon, Modifier.size(23.dp).graphicsLayer {
+                                scaleX = 0.94f + emphasis * 0.06f; scaleY = scaleX
+                            }, color = lerp(colors.onSurfaceVariantSummary, colors.primary, emphasis.coerceIn(0f, 1f)))
+                            if (item.showBadge) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-2).dp)
+                                        .size(7.dp)
+                                        .background(ZivAttentionDotColor, CircleShape)
+                                        .testTag("${item.testTag}_badge"),
+                                )
+                            }
+                        }
                         Text(item.label, color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
                             fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)

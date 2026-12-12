@@ -64,8 +64,11 @@
     <string name="library_folder_removed_orphaned">Folder index removed, but some access permissions could not be released.</string>
     <string name="library_err_operation">Library action failed.</string>
     <string name="library_allow_access">Allow media access</string>
+    <string name="library_allow_all_files_access">Enable all files access</string>
+    <string name="library_allow_media_only">Allow system media only</string>
     <string name="library_manage_access">Manage access</string>
     <string name="library_media_access_hint">Allow media access to automatically list videos and audio on this device, or add a custom folder manually.</string>
+    <string name="library_all_files_access_hint">Enable all files access to load from the media library cache first then scan local storage and auto-match external subtitles, or grant system media access / add a folder manually.</string>
     <string name="library_media_access_banner">Allow media access to automatically list device media.</string>
     <string name="library_partial_access_hint">Showing only selected device videos. Manage access to add more.</string>
     <string name="library_refresh_device">Refresh device media</string>

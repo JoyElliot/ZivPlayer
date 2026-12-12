@@ -2,8 +2,12 @@
 
 package io.github.joyelliot.zivplayer.feature.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
@@ -43,10 +47,73 @@ fun SettingsScreen(
     onReset: () -> Unit,
     bottomPadding: Dp = 0.dp,
     onClearPreviewCache: (() -> Unit)? = null,
+    skipHiddenFiles: Boolean = true,
+    onSkipHiddenFilesChange: ((Boolean) -> Unit)? = null,
+    supportsAllFilesAccess: Boolean = false,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccessSettings: (() -> Unit)? = null,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
     ZivScreen(stringResource(R.string.settings_title), bottomPadding = bottomPadding) {
         message?.let { ZivStatusText(it) }
+
+        if (supportsAllFilesAccess && !allFilesAccessGranted && onOpenAllFilesAccessSettings != null) {
+            ZivCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ZivAttentionDotColor.copy(alpha = 0.35f), ZivShapes.Card)
+                    .testTag("settings_all_files_prompt"),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .background(ZivAttentionDotColor, CircleShape)
+                                .testTag("settings_all_files_prompt_dot"),
+                        )
+                        ZivText(stringResource(R.string.settings_all_files_prompt_title))
+                    }
+                    ZivText(
+                        text = stringResource(R.string.settings_all_files_prompt_message),
+                        secondary = true,
+                    )
+                    ZivPrimaryButton(
+                        text = stringResource(R.string.settings_all_files_prompt_action),
+                        onClick = onOpenAllFilesAccessSettings,
+                    )
+                }
+            }
+        }
+
+        if (onSkipHiddenFilesChange != null || (supportsAllFilesAccess && allFilesAccessGranted && onOpenAllFilesAccessSettings != null)) {
+            ZivSettingsGroup(title = stringResource(R.string.settings_group_library)) {
+                if (onSkipHiddenFilesChange != null) {
+                    ZivToggleRow(
+                        title = stringResource(R.string.settings_skip_hidden_files),
+                        checked = skipHiddenFiles,
+                        onCheckedChange = onSkipHiddenFilesChange,
+                        detail = stringResource(R.string.settings_skip_hidden_files_hint),
+                    )
+                }
+                if (supportsAllFilesAccess && allFilesAccessGranted && onOpenAllFilesAccessSettings != null) {
+                    if (onSkipHiddenFilesChange != null) ZivSettingsDivider()
+                    ZivSettingsSelectRow(
+                        title = stringResource(R.string.settings_all_files_access),
+                        value = stringResource(R.string.settings_permission_granted),
+                        onClick = onOpenAllFilesAccessSettings,
+                    )
+                }
+            }
+        }
 
         ZivSettingsGroup(title = stringResource(R.string.settings_group_playback)) {
             SettingsNavigationRow(SettingsPage.GENERAL, stringResource(R.string.settings_general_summary), onOpenPage)

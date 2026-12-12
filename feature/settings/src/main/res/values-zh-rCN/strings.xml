@@ -145,7 +145,13 @@
     <string name="settings_err_save">设置保存失败。</string>
     <string name="settings_section_local_subtitles">本地外挂字幕自动匹配</string>
     <string name="settings_all_files_access">所有文件访问权限</string>
-    <string name="settings_all_files_access_hint">仅完整版可选：开启后可自动加载系统媒体库视频同目录的同名 .ass/.srt 外挂字幕，并兼容 .nomedia 目录。通过「添加文件夹」授权的目录无需此权限即可自动匹配同目录外挂字幕。</string>
+    <string name="settings_all_files_access_hint">仅完整版可选：开启后优先读取媒体库缓存再后台全盘扫描（兼容未入库与 .nomedia 目录），并自动加载同目录的同名 .ass/.srt 外挂字幕。通过「添加文件夹」授权的目录无需此权限即可自动匹配同目录外挂字幕。</string>
     <string name="settings_permission_granted">已开启</string>
     <string name="settings_permission_not_granted">未开启</string>
+    <string name="settings_all_files_prompt_title">开启所有文件访问权限</string>
+    <string name="settings_all_files_prompt_message">优先读取媒体库缓存再全盘补全扫描本机音视频，并自动匹配同目录外挂字幕。</string>
+    <string name="settings_all_files_prompt_action">前往开启</string>
+    <string name="settings_group_library">媒体库与扫描</string>
+    <string name="settings_skip_hidden_files">跳过隐藏的文件</string>
+    <string name="settings_skip_hidden_files_hint">跳过名称以“.”开头的文件和文件夹</string>
 </resources>

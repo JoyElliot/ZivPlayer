@@ -146,7 +146,13 @@
     <string name="settings_err_save">Could not save settings.</string>
     <string name="settings_section_local_subtitles">Local Subtitle Discovery</string>
     <string name="settings_all_files_access">All files access</string>
-    <string name="settings_all_files_access_hint">Optional in the full build: enables automatic loading of matching .ass/.srt sidecar subtitles next to MediaStore videos and access to .nomedia directories. Videos in SAF-added folders already auto-match sidecar subtitles without this permission.</string>
+    <string name="settings_all_files_access_hint">Optional in the full build: reads the MediaStore cache first then scans storage for unindexed or .nomedia media, and automatically loads matching .ass/.srt sidecar subtitles. Videos in SAF-added folders already auto-match sidecar subtitles without this permission.</string>
     <string name="settings_permission_granted">Granted</string>
     <string name="settings_permission_not_granted">Not granted</string>
+    <string name="settings_all_files_prompt_title">Enable all files access</string>
+    <string name="settings_all_files_prompt_message">Reads the media library cache first then scans storage to find unindexed or .nomedia videos, and auto-matches sidecar subtitles.</string>
+    <string name="settings_all_files_prompt_action">Grant access</string>
+    <string name="settings_group_library">Library &amp; Scanning</string>
+    <string name="settings_skip_hidden_files">Skip hidden files</string>
+    <string name="settings_skip_hidden_files_hint">Skip files and folders whose name starts with “.”</string>
 </resources>
