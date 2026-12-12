@@ -4,8 +4,8 @@
 
 package io.github.joyelliot.zivplayer
 
-import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.os.Looper
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,7 +13,7 @@ import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -50,9 +50,9 @@ import kotlinx.coroutines.launch
  * controller and uses a generation fence so late futures and callbacks cannot replace it.
  */
 class PlaybackControllerViewModel(
-    application: Application,
-) : AndroidViewModel(application) {
-    private val applicationContext = application.applicationContext
+    context: Context,
+) : ViewModel() {
+    private val applicationContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(applicationContext)
     private val sessionToken = SessionToken(
         applicationContext,

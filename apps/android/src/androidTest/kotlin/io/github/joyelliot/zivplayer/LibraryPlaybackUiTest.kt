@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.joyelliot.zivplayer.core.model.VideoFit
+import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

@@ -23,22 +23,4 @@
     <string name="video_fit_crop">裁切铺满</string>
     <string name="video_fit_stretch">拉伸铺满</string>
     <string name="media_queue_too_large">播放列表最多支持 500 个文件，请使用筛选或搜索缩小范围。</string>
-    <string name="library_err_read_folders">无法读取媒体文件夹。</string>
-    <string name="library_err_read_media">无法读取媒体库。</string>
-    <string name="library_err_scan_failed">扫描失败。</string>
-    <string name="library_scan_cancelled">扫描已取消，已有索引会保留。</string>
-    <string name="library_folder_removed">已移除文件夹索引，原文件保留。</string>
-    <string name="library_folder_removed_orphaned">已移除索引，部分访问授权未能释放。</string>
-    <string name="library_err_operation">媒体库操作失败。</string>
-    <string name="settings_err_read">设置读取失败，请重新打开应用后重试。</string>
-    <string name="settings_err_read_resources">导入资源读取失败。</string>
-    <string name="settings_imported">已导入：%1$s</string>
-    <string name="settings_err_import">导入失败。</string>
-    <string name="settings_import_folder_empty">所选文件夹中未找到可用的字体文件。</string>
-    <plurals name="settings_import_folder_count">
-        <item quantity="other">已从文件夹导入 %1$d 个字体。</item>
-    </plurals>
-    <string name="settings_err_import_folder">导入文件夹失败。</string>
-    <string name="settings_resource_deleted">已删除应用内的导入副本。</string>
-    <string name="settings_err_save">设置保存失败。</string>
 </resources>

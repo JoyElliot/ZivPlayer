@@ -15,25 +15,23 @@ import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.isVisible
 import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.session.MediaController
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
-import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.SubtitleColor
 import io.github.joyelliot.zivplayer.core.model.VideoFit
 import io.github.joyelliot.zivplayer.platform.playback.VideoSurfaceRequests
-import io.github.joyelliot.zivplayer.platform.exoplayer.createAssSubtitleOverlay
+import io.github.joyelliot.zivplayer.platform.playback.createPlaybackAssOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -43,7 +41,7 @@ import kotlin.math.roundToInt
 internal fun PlayerVideoSurface(
     player: MediaController?,
     canRenderVideo: Boolean,
-    modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+    modifier: Modifier = Modifier,
     videoAspectRatio: Float = 16f / 9f,
     videoFit: VideoFit = VideoFit.FIT,
     useSurfaceView: Boolean = false,
@@ -56,10 +54,10 @@ internal fun PlayerVideoSurface(
     }
     val typeface by produceState<Typeface?>(null, context.applicationContext, options.subtitleFont) {
         value = withContext(Dispatchers.IO) {
-            val app = context.applicationContext as? ZivPlayerApplication
-            options.subtitleFont?.let { id -> runCatching {
-                app?.mediaRepositories?.resources?.resolve(id, PlaybackResourceKind.FONT)?.let(Typeface::createFromFile)
-            }.getOrNull() }
+            val container = (context.applicationContext as? AppContainerProvider)?.appContainer
+            options.subtitleFont?.let { id ->
+                runCatching { container?.resolveSubtitleFont(id)?.let(Typeface::createFromFile) }.getOrNull()
+            }
         }
     }
     AndroidView(factory = { viewport }, modifier = modifier.background(Color.Black), update = {
@@ -76,7 +74,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
     val textureView = TextureView(context)
     val surfaceView = SurfaceView(context)
     private val subtitleView = SubtitleView(context)
-    private val assView = createAssSubtitleOverlay(context)
+    private val assView = createPlaybackAssOverlay(context)
     private var controller: MediaController? = null
     private var textureSurface: Surface? = null
     private var attachedSurface: Surface? = null
@@ -160,7 +158,7 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
     private fun selectOutput() {
         val player = controller ?: return
         if (!player.canSetVideoSurface()) return
-        val direct = directRequested && holderReady && surfaceView.visibility == View.VISIBLE && surfaceView.holder.surface.isValid
+        val direct = directRequested && holderReady && surfaceView.isVisible && surfaceView.holder.surface.isValid
         val target = if (direct) surfaceView.holder.surface else textureSurface?.takeIf { it.isValid }
         if (target != null && target !== attachedSurface) {
             // 设置新目标时由后端替换旧目标，旧视图后续的销毁不再有权清除输出。

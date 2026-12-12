@@ -86,7 +86,6 @@ dependencies {
     implementation(project(":feature:library"))
     implementation(project(":feature:settings"))
     implementation(project(":platform:playback-android"))
-    implementation(project(":platform:exoplayer-android"))
     implementation(project(":ui:design-system-miuix"))
 
     implementation(libs.androidx.core.ktx)
@@ -105,6 +104,7 @@ dependencies {
 
     testImplementation(libs.junit4)
 
+    androidTestImplementation(project(":platform:exoplayer-android"))
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

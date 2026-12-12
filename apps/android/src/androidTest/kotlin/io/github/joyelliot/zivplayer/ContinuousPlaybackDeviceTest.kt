@@ -26,6 +26,7 @@ import io.github.joyelliot.zivplayer.platform.playback.PlaybackDiagnosticsContra
 import io.github.joyelliot.zivplayer.data.media.toDiagnosticJson
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.joyelliot.zivplayer.core.model.VideoFit
+import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackService

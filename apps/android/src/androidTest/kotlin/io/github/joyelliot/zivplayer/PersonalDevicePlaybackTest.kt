@@ -51,6 +51,7 @@ import io.github.joyelliot.zivplayer.core.model.ShaderChain
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.joyelliot.zivplayer.data.media.toDiagnosticJson
+import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackDiagnosticsContract
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestMetadata
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer

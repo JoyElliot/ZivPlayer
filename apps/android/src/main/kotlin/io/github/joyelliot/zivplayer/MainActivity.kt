@@ -23,9 +23,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import io.github.joyelliot.zivplayer.data.media.toDiagnosticJson
+import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
+import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
@@ -46,6 +50,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
+    private val appContainer: AppContainer
+        get() = (application as AppContainerProvider).appContainer
+
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+        get() = appContainer.viewModelFactory
+
     private val playbackController by viewModels<PlaybackControllerViewModel>()
     private val mediaSelection by viewModels<MediaSelectionViewModel>()
     private val library by viewModels<LibraryViewModel>()
@@ -96,7 +106,7 @@ class MainActivity : ComponentActivity() {
         pendingDiagnosticJson = null
         if (uri != null && json != null) lifecycleScope.launch {
             val result = try {
-                (application as ZivPlayerApplication).diagnosticsExporter.write(uri, json)
+                appContainer.diagnosticsExporter.write(uri, json)
                 R.string.diagnostics_exported
             } catch (_: TimeoutCancellationException) { R.string.diagnostics_export_failed
             } catch (failure: CancellationException) { throw failure
@@ -603,4 +613,18 @@ internal fun extractIncomingMediaSelection(intent: Intent?): OpenMediaDocumentRe
     } ?: return null
     if (uri.scheme !in setOf("content", "file")) return null
     return OpenMediaDocumentResult(uri = uri, resultFlags = intent.flags)
+}
+
+internal class OpenMediaFolder : ActivityResultContract<Unit, OpenMediaDocumentResult?>() {
+    override fun createIntent(context: Context, input: Unit) = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        .addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+        )
+
+    override fun parseResult(resultCode: Int, intent: Intent?): OpenMediaDocumentResult? {
+        if (resultCode != android.app.Activity.RESULT_OK) return null
+        return intent?.data?.let { OpenMediaDocumentResult(it, intent.flags) }
+    }
 }

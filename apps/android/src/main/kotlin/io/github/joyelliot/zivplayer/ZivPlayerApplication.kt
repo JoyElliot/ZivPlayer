@@ -3,83 +3,51 @@
 package io.github.joyelliot.zivplayer
 
 import android.app.Application
+import android.net.Uri
+import io.github.joyelliot.zivplayer.core.media.MediaPlaybackPreferencesRepository
+import io.github.joyelliot.zivplayer.core.media.PlayerPreferencesRepository
 import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
-import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
-import io.github.joyelliot.zivplayer.data.media.MediaRepositories
-import io.github.joyelliot.zivplayer.data.media.DataStorePlayerPreferences
-import io.github.joyelliot.zivplayer.data.media.DocumentTreeLibrary
-import io.github.joyelliot.zivplayer.platform.playback.PlaybackHistoryProvider
-import io.github.joyelliot.zivplayer.platform.playback.PlaybackResourceLocations
-import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
-import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.PlaybackResourceId
-import android.net.Uri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.emitAll
-import io.github.joyelliot.zivplayer.core.media.PlayerPreferencesRepository
-import io.github.joyelliot.zivplayer.core.model.PlayerPreferences
+import io.github.joyelliot.zivplayer.data.media.DiagnosticsExporter
+import io.github.joyelliot.zivplayer.data.media.DocumentTreeLibrary
+import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
+import io.github.joyelliot.zivplayer.data.media.MediaRepositories
+import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
+import io.github.joyelliot.zivplayer.platform.playback.PlaybackHistoryProvider
+import io.github.joyelliot.zivplayer.platform.playback.PlaybackResourceLocations
 
-class ZivPlayerApplication : Application(), PlaybackHistoryProvider {
-    val mediaRepositories by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { MediaRepositories(this) }
-    private val storedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { DataStorePlayerPreferences(this) }
-    private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val resourceMaintenance by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        maintenanceScope.async(start = CoroutineStart.LAZY) { mediaRepositories.resources.reconcile(storedPreferences) }
+class ZivPlayerApplication : Application(), AppContainerProvider, PlaybackHistoryProvider {
+    override val appContainer: AppContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultAppContainer(this)
     }
-    val playerPreferences: PlayerPreferencesRepository = object : PlayerPreferencesRepository {
-        override val preferences = flow {
-            awaitResourceMaintenance()
-            emitAll(storedPreferences.preferences)
-        }
-        override suspend fun update(transform: (PlayerPreferences) -> PlayerPreferences) {
-            awaitResourceMaintenance()
-            mediaRepositories.resources.updatePreferences(storedPreferences, transform)
-        }
-    }
-    val documentTreeLibrary by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { DocumentTreeLibrary(this, mediaRepositories) }
-    val diagnosticsExporter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { io.github.joyelliot.zivplayer.data.media.DiagnosticsExporter(this) }
-    override val recentMediaRepository: RecentMediaRepository get() = mediaRepositories.recent
-    override val playerPreferencesRepository get() = playerPreferences
-    override val mediaPlaybackPreferencesRepository get() = mediaRepositories.playbackPreferences
+
+    val mediaRepositories: MediaRepositories get() = appContainer.mediaRepositories
+    val playerPreferences: PlayerPreferencesRepository get() = appContainer.playerPreferences
+    val documentTreeLibrary: DocumentTreeLibrary get() = appContainer.documentTreeLibrary
+    val diagnosticsExporter: DiagnosticsExporter get() = appContainer.diagnosticsExporter
+    val mediaDocumentRegistrar: MediaDocumentRegistrar get() = appContainer.mediaDocumentRegistrar
+
+    override val recentMediaRepository: RecentMediaRepository get() = appContainer.recentMediaRepository
+    override val playerPreferencesRepository: PlayerPreferencesRepository get() = appContainer.playerPreferences
+    override val mediaPlaybackPreferencesRepository: MediaPlaybackPreferencesRepository
+        get() = appContainer.mediaPlaybackPreferencesRepository
 
     override fun onCreate() {
         super.onCreate()
-        resourceMaintenance.start()
+        appContainer.startMaintenance()
     }
 
-    suspend fun awaitResourceMaintenance() { resourceMaintenance.await() }
+    suspend fun awaitResourceMaintenance() = appContainer.awaitResourceMaintenance()
 
-    suspend fun deletePlaybackResource(id: PlaybackResourceId) {
-        awaitResourceMaintenance()
-        mediaRepositories.resources.delete(id, storedPreferences)
-    }
+    suspend fun deletePlaybackResource(id: PlaybackResourceId) = appContainer.deletePlaybackResource(id)
 
-    override suspend fun resolvePlaybackResources(options: PlaybackOptions): PlaybackResourceLocations = withContext(Dispatchers.IO) {
-        val resources = mediaRepositories.resources
-        options.subtitleFont?.let { resources.resolve(it, PlaybackResourceKind.FONT) }
-        val fonts = resources.fontsDirectory().apply { check(isDirectory || mkdirs()) }
-        PlaybackResourceLocations(fonts.absolutePath, options.shaders.ids.map { resources.resolve(it, PlaybackResourceKind.SHADER).absolutePath })
-    }
+    override suspend fun resolvePlaybackResources(options: PlaybackOptions): PlaybackResourceLocations =
+        appContainer.resolvePlaybackResources(options)
 
-    override suspend fun importSubtitleResource(uri: Uri): ManagedSubtitleResource {
-        val resource = mediaRepositories.resources.import(uri, PlaybackResourceKind.SUBTITLE)
-        return ManagedSubtitleResource(resource.id, mediaRepositories.resources.contentUri(resource), resource.title)
-    }
+    override suspend fun importSubtitleResource(uri: Uri): ManagedSubtitleResource =
+        appContainer.importSubtitleResource(uri)
 
-    override suspend fun findSubtitleResource(id: PlaybackResourceId): ManagedSubtitleResource? {
-        val resource = mediaRepositories.resources.find(id)?.takeIf { it.kind == PlaybackResourceKind.SUBTITLE } ?: return null
-        mediaRepositories.resources.resolve(id, PlaybackResourceKind.SUBTITLE)
-        return ManagedSubtitleResource(resource.id, mediaRepositories.resources.contentUri(resource), resource.title)
-    }
-
-    val mediaDocumentRegistrar: MediaDocumentRegistrar by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        MediaDocumentRegistrar.create(this, recentMediaRepository, mediaRepositories.documentOperations)
-    }
+    override suspend fun findSubtitleResource(id: PlaybackResourceId): ManagedSubtitleResource? =
+        appContainer.findSubtitleResource(id)
 }

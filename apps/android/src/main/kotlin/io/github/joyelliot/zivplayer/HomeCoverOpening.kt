@@ -4,6 +4,7 @@ package io.github.joyelliot.zivplayer
 
 import android.graphics.Bitmap
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
+import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
 import io.github.joyelliot.zivplayer.feature.player.PlayerUiState
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.designsystem.ZivLibraryRowAnchor

@@ -132,4 +132,16 @@
     <string name="diagnostics_section_video">Video &amp; Color</string>
     <string name="diagnostics_section_timing">Frame Rate &amp; Sync</string>
     <string name="diagnostics_section_buffer">Buffer &amp; Bitrate</string>
+    <string name="settings_err_read">Could not load settings. Reopen the app to retry.</string>
+    <string name="settings_err_read_resources">Could not load imported resources.</string>
+    <string name="settings_imported">Imported: %1$s</string>
+    <string name="settings_err_import">Import failed.</string>
+    <string name="settings_import_folder_empty">No usable font files were found in the selected folder.</string>
+    <plurals name="settings_import_folder_count">
+        <item quantity="one">Imported %1$d font from folder.</item>
+        <item quantity="other">Imported %1$d fonts from folder.</item>
+    </plurals>
+    <string name="settings_err_import_folder">Folder import failed.</string>
+    <string name="settings_resource_deleted">Deleted the app-managed copy.</string>
+    <string name="settings_err_save">Could not save settings.</string>
 </resources>

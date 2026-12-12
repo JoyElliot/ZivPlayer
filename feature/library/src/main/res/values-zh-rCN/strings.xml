@@ -56,4 +56,11 @@
     <string name="library_detail_status">状态</string>
     <string name="library_detail_unknown">未知</string>
     <string name="library_detail_normal">常规</string>
+    <string name="library_err_read_folders">无法读取媒体文件夹。</string>
+    <string name="library_err_read_media">无法读取媒体库。</string>
+    <string name="library_err_scan_failed">扫描失败。</string>
+    <string name="library_scan_cancelled">扫描已取消，已有索引会保留。</string>
+    <string name="library_folder_removed">已移除文件夹索引，原文件保留。</string>
+    <string name="library_folder_removed_orphaned">已移除索引，部分访问授权未能释放。</string>
+    <string name="library_err_operation">媒体库操作失败。</string>
 </resources>

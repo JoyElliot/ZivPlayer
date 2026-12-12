@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -669,4 +670,4 @@ private fun formatSpeedPermille(permille: Int): String {
 @Composable
 private fun languageLabel(language: TrackLanguage): String =
     if (language == TrackLanguage.MEDIA_DEFAULT) stringResource(R.string.option_media_default)
-    else Locale.forLanguageTag(language.tag).getDisplayLanguage(Locale.getDefault())
+    else Locale.forLanguageTag(language.tag).getDisplayLanguage(LocalLocale.current.platformLocale)

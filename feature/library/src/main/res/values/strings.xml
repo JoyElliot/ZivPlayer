@@ -56,4 +56,11 @@
     <string name="library_detail_status">Status</string>
     <string name="library_detail_unknown">Unknown</string>
     <string name="library_detail_normal">Normal</string>
+    <string name="library_err_read_folders">Unable to load media folders.</string>
+    <string name="library_err_read_media">Unable to load media library.</string>
+    <string name="library_err_scan_failed">Folder scan failed.</string>
+    <string name="library_scan_cancelled">Scan cancelled. Previously indexed items are kept.</string>
+    <string name="library_folder_removed">Folder index removed. Original files are kept.</string>
+    <string name="library_folder_removed_orphaned">Folder index removed, but some access permissions could not be released.</string>
+    <string name="library_err_operation">Library action failed.</string>
 </resources>

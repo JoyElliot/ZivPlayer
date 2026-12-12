@@ -26,6 +26,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    lint {
+        abortOnError = true
+    }
 }
 
 kotlin {
@@ -39,6 +43,7 @@ dependencies {
     implementation(project(":ui:design-system-miuix"))
     implementation(project(":core:media-api"))
 
+    implementation(libs.androidx.lifecycle.viewmodel.android)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.compose.ui)
@@ -47,4 +52,5 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

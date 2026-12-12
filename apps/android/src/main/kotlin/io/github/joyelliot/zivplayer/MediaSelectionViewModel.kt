@@ -2,18 +2,20 @@
 
 package io.github.joyelliot.zivplayer
 
-import android.app.Application
-import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import androidx.lifecycle.AndroidViewModel
+import androidx.core.net.toUri
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.joyelliot.zivplayer.core.media.PlaybackCheckpoint
+import io.github.joyelliot.zivplayer.core.media.PlayerPreferencesRepository
 import io.github.joyelliot.zivplayer.core.media.RecentMedia
+import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.model.MediaId
 import io.github.joyelliot.zivplayer.data.media.MediaDocumentForgetResult
 import io.github.joyelliot.zivplayer.data.media.MediaDocumentPersistence
+import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
 import io.github.joyelliot.zivplayer.data.media.OpenedMediaDocument
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
@@ -48,10 +50,11 @@ enum class MediaSelectionNotice {
 
 /** Retains document registration, recent history and pending playback across recreation. */
 class MediaSelectionViewModel(
-    application: Application,
-) : AndroidViewModel(application) {
-    private val dependencies = application as ZivPlayerApplication
-    private val repository = dependencies.recentMediaRepository
+    private val repository: RecentMediaRepository,
+    private val registrar: MediaDocumentRegistrar,
+    private val playerPreferences: PlayerPreferencesRepository,
+    private val releaseUnusedTreeGrants: suspend () -> Int,
+) : ViewModel() {
 
     private val mutablePendingPlayback = mutableStateOf<PendingMediaPlayback?>(null)
     val pendingPlayback: State<PendingMediaPlayback?> = mutablePendingPlayback
@@ -92,7 +95,7 @@ class MediaSelectionViewModel(
         val requestId = beginPlaybackOperation()
         mediaOperationJob = viewModelScope.launch {
             try {
-                val opened = dependencies.mediaDocumentRegistrar.open(
+                val opened = registrar.open(
                     uri = selection.uri,
                     persistableReadOffered = selection.offersPersistableRead,
                 )
@@ -136,8 +139,8 @@ class MediaSelectionViewModel(
                     publishFailure(requestId, MediaSelectionNotice.RECENT_ACCESS_LOST)
                     return@launch
                 }
-                val opened = dependencies.mediaDocumentRegistrar.open(
-                    uri = Uri.parse(stored.record.sourceUri.value),
+                val opened = registrar.open(
+                    uri = stored.record.sourceUri.value.toUri(),
                     persistableReadOffered = false,
                 )
                 when (opened.persistence) {
@@ -189,10 +192,10 @@ class MediaSelectionViewModel(
         val selected = items.toList()
         mediaOperationJob = viewModelScope.launch {
             try {
-                val documents = dependencies.mediaDocumentRegistrar.openLibrary(selected)
+                val documents = registrar.openLibrary(selected)
                 val opened = documents[startIndex]
                 val checkpoint = repository.findById(opened.mediaId)?.checkpoint
-                val resume = dependencies.playerPreferences.preferences.first().resumePlayback
+                val resume = playerPreferences.preferences.first().resumePlayback
                 if (requestId != latestRequestId) return@launch
                 mutablePendingPlayback.value = PendingMediaPlayback(requestId, UUID.randomUUID().toString(), opened,
                     checkpoint.resumePositionMs(!resume), documents, startIndex)
@@ -206,12 +209,12 @@ class MediaSelectionViewModel(
         val requestId = beginMediaOperation()
         mediaOperationJob = viewModelScope.launch {
             val notice = try {
-                when (dependencies.mediaDocumentRegistrar.forget(MediaId(mediaId))) {
+                when (registrar.forget(MediaId(mediaId))) {
                     MediaDocumentForgetResult.NOT_FOUND ->
                         MediaSelectionNotice.HISTORY_FORGET_FAILED
 
                     MediaDocumentForgetResult.REMOVED -> {
-                        if (dependencies.documentTreeLibrary.releaseUnusedTreeGrants() == 0)
+                        if (releaseUnusedTreeGrants() == 0)
                             MediaSelectionNotice.HISTORY_FORGOTTEN
                         else MediaSelectionNotice.HISTORY_FORGOTTEN_WITH_ORPHANED_GRANT
                     }
@@ -238,12 +241,12 @@ class MediaSelectionViewModel(
             val notice = try {
                 var orphanedGrant = false
                 for (id in ids) {
-                    val result = dependencies.mediaDocumentRegistrar.forget(MediaId(id))
+                    val result = registrar.forget(MediaId(id))
                     if (result == MediaDocumentForgetResult.REMOVED_WITH_ORPHANED_GRANT) {
                         orphanedGrant = true
                     }
                 }
-                if (dependencies.documentTreeLibrary.releaseUnusedTreeGrants() > 0) {
+                if (releaseUnusedTreeGrants() > 0) {
                     orphanedGrant = true
                 }
                 if (orphanedGrant) MediaSelectionNotice.HISTORY_FORGOTTEN_WITH_ORPHANED_GRANT
@@ -315,7 +318,7 @@ class MediaSelectionViewModel(
         notice: MediaSelectionNotice?,
         startFromBeginning: Boolean = false,
     ) {
-        val resumeEnabled = dependencies.playerPreferences.preferences.first().resumePlayback
+        val resumeEnabled = playerPreferences.preferences.first().resumePlayback
         if (requestId != latestRequestId) return
         mutablePendingPlayback.value = PendingMediaPlayback(
             requestId = requestId,
@@ -354,7 +357,7 @@ internal fun PlaybackCheckpoint?.resumePositionMs(startFromBeginning: Boolean = 
 
 private fun RecentMedia.toUiItem(): RecentMediaUiItem {
     val title = record.metadata.title.cleanText()
-        ?: Uri.parse(record.sourceUri.value).lastPathSegment.cleanText()
+        ?: record.sourceUri.value.toUri().lastPathSegment.cleanText()
         ?: record.id.value
     val supportingText = listOfNotNull(
         record.metadata.artist.cleanText(),

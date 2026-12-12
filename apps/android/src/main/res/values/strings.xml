@@ -23,23 +23,4 @@
     <string name="video_fit_crop">Fill and crop</string>
     <string name="video_fit_stretch">Stretch</string>
     <string name="media_queue_too_large">A playlist supports up to 500 files. Filter or search to narrow the selection.</string>
-    <string name="library_err_read_folders">Unable to load media folders.</string>
-    <string name="library_err_read_media">Unable to load media library.</string>
-    <string name="library_err_scan_failed">Folder scan failed.</string>
-    <string name="library_scan_cancelled">Scan cancelled. Previously indexed items are kept.</string>
-    <string name="library_folder_removed">Folder index removed. Original files are kept.</string>
-    <string name="library_folder_removed_orphaned">Folder index removed, but some access permissions could not be released.</string>
-    <string name="library_err_operation">Library action failed.</string>
-    <string name="settings_err_read">Could not load settings. Reopen the app to retry.</string>
-    <string name="settings_err_read_resources">Could not load imported resources.</string>
-    <string name="settings_imported">Imported: %1$s</string>
-    <string name="settings_err_import">Import failed.</string>
-    <string name="settings_import_folder_empty">No usable font files were found in the selected folder.</string>
-    <plurals name="settings_import_folder_count">
-        <item quantity="one">Imported %1$d font from folder.</item>
-        <item quantity="other">Imported %1$d fonts from folder.</item>
-    </plurals>
-    <string name="settings_err_import_folder">Folder import failed.</string>
-    <string name="settings_resource_deleted">Deleted the app-managed copy.</string>
-    <string name="settings_err_save">Could not save settings.</string>
 </resources>
