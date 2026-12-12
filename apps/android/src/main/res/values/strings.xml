@@ -27,4 +27,6 @@
     <string name="media_share_failed">Could not share the selected media.</string>
     <string name="media_deleted">Selected files deleted.</string>
     <string name="media_delete_failed">Could not delete the selected files.</string>
+    <string name="player_screenshot_saved">Screenshot saved to Pictures/ZivPlayer.</string>
+    <string name="player_screenshot_failed">Could not capture the video frame.</string>
 </resources>

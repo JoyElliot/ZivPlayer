@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.view.WindowInsets.Type
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.session.MediaController
 import io.github.joyelliot.zivplayer.core.model.VideoFit
+import io.github.joyelliot.zivplayer.feature.player.VideoTransformState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -42,6 +44,8 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
     window: IntSize, frame: () -> VideoFrame, progress: () -> Float, visible: Boolean = true,
     miniCornerRadius: Dp = 8.dp, useSurfaceView: Boolean = false,
     options: io.github.joyelliot.zivplayer.core.model.PlaybackOptions = io.github.joyelliot.zivplayer.core.model.PlaybackOptions(),
+    videoTransform: VideoTransformState = VideoTransformState(),
+    onCaptureAvailable: (((suspend () -> Bitmap?)?) -> Unit)? = null,
     onBounds: (Rect) -> Unit) {
     val density = LocalDensity.current
     val longEdge = max(window.width, window.height)
@@ -59,8 +63,11 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
             PlayerVideoSurface(controller, canRender, Modifier.fillMaxSize().graphicsLayer {
                 val p = progress()
                 if (p >= 1f) {
-                    scaleX = 1f
-                    scaleY = 1f
+                    scaleX = videoTransform.zoom * (if (videoTransform.flipHorizontal) -1f else 1f)
+                    scaleY = videoTransform.zoom * (if (videoTransform.flipVertical) -1f else 1f)
+                    rotationZ = videoTransform.rotationDegrees
+                    translationX = videoTransform.panX * width
+                    translationY = videoTransform.panY * height
                 } else {
                     // The outside layer maps to the actual dock slot. Crop the live frame inside
                     // that rectangle without squeezing its pixels or moving the touch target.
@@ -72,7 +79,7 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
                     scaleX = 1f + (crop / sx - 1f) * weight
                     scaleY = 1f + (crop / sy - 1f) * weight
                 }
-            }, ratio, useSurfaceView = useSurfaceView && visible, options = options)
+            }, ratio, useSurfaceView = useSurfaceView && visible && videoTransform.isDefault, options = options, onCaptureAvailable = onCaptureAvailable)
         }
     }) { measurables, constraints ->
         val video = measurables.single().measure(Constraints.fixed(width, height))

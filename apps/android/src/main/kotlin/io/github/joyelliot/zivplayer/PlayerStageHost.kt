@@ -3,6 +3,7 @@
 package io.github.joyelliot.zivplayer
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,12 +17,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
@@ -38,8 +43,10 @@ import io.github.joyelliot.zivplayer.feature.player.PlayerQuickOption
 import io.github.joyelliot.zivplayer.feature.player.PlayerRepeatMode
 import io.github.joyelliot.zivplayer.feature.player.PlayerTrackKind
 import io.github.joyelliot.zivplayer.feature.player.PlayerUiState
+import io.github.joyelliot.zivplayer.feature.player.VideoTransformState
 import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackRequestSequencer
+import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 
@@ -167,11 +174,15 @@ internal fun PlayerStageHost(
             }
         }
         val logicalWindow = IntSize(canvas.width, canvas.height)
+        val context = LocalContext.current
+        val stageScope = rememberCoroutineScope()
+        var videoTransform by remember(playerState.playbackIdentity) { mutableStateOf(VideoTransformState()) }
+        var liveFrameCapture by remember { mutableStateOf<(suspend () -> Bitmap?)?>(null) }
         val opening = coverOpening
         val anchor = opening?.origin?.frame ?: miniFrame ?: VideoFrame(window.width * 0.15f, window.height * 0.85f, 56f, 36f)
         val fit = preferences.options.videoFit
         val audio = opening?.origin?.request?.audio ?: playerState.isAudioOnly
-        val aspect = if (audio) 1f else playerState.videoAspectRatio
+        val aspect = if (audio) 1f else videoTransform.effectiveAspectRatio(playerState.videoAspectRatio)
         val frame = remember(canvas.width, canvas.height, aspect, anchor, progress, rotation, fit, pictureInPicture, opening != null, audio) {
             {
                 presentationFrame(
@@ -233,7 +244,7 @@ internal fun PlayerStageHost(
             PersistentVideoStage(
                 controller,
                 playerState.canRenderVideo,
-                playerState.videoAspectRatio,
+                aspect,
                 logicalWindow,
                 videoFrame,
                 videoProgress,
@@ -250,6 +261,8 @@ internal fun PlayerStageHost(
                     isVideoAlignedWithWindow(targetRotation, canvas.compensation),
                 ),
                 options = preferences.options,
+                videoTransform = videoTransform,
+                onCaptureAvailable = { liveFrameCapture = it },
                 onBounds = onVideoBounds,
             )
             if (!pictureInPicture && (expanded || !settingsPages.canPop) &&
@@ -336,6 +349,31 @@ internal fun PlayerStageHost(
                     },
                 ),
                 seekStepSeconds = preferences.seekStepSeconds,
+                audioBoostPercent = preferences.options.audioBoostPercent,
+                onAudioBoostChange = settings?.let { vm ->
+                    { boost -> vm.update { it.copy(options = it.options.copy(audioBoostPercent = boost.coerceIn(0, 200))) } }
+                },
+                videoTransform = videoTransform,
+                onVideoTransformChange = { videoTransform = it },
+                onScreenshot = if (playerState.hasVideo) {
+                    {
+                        val uri = playerState.sourceUri
+                        val pos = playerState.positionMs
+                        stageScope.launch {
+                            val ok = VideoFrameScreenshotExporter.captureAndSave(context, liveFrameCapture, uri, pos)
+                            Toast.makeText(
+                                context,
+                                if (ok) R.string.player_screenshot_saved else R.string.player_screenshot_failed,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                } else {
+                    null
+                },
+                seekPreviewThumbnail = playerState.sourceUri?.takeIf { playerState.hasVideo }?.let { uri ->
+                    { previewPosMs -> VideoScrubPreviewFrame(uri, previewPosMs) }
+                },
             )
             AnimatedVisibility(
                 showQueue && showsControls && !presentation.dragging,

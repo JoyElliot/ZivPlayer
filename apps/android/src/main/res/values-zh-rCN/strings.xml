@@ -27,4 +27,6 @@
     <string name="media_share_failed">无法分享所选媒体。</string>
     <string name="media_deleted">已删除所选文件。</string>
     <string name="media_delete_failed">无法删除所选文件。</string>
+    <string name="player_screenshot_saved">截图已保存至相册 Pictures/ZivPlayer。</string>
+    <string name="player_screenshot_failed">无法截取当前视频画面。</string>
 </resources>

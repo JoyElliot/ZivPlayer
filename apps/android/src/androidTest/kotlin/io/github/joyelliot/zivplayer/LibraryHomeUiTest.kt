@@ -75,20 +75,21 @@ class LibraryHomeUiTest {
         compose.onNodeWithText("A.mp4").assertDoesNotExist()
     }
 
-    @Test fun singleFileInLargeDirectoryStillPlaysWithoutTruncatingPlayAll() {
+    @Test fun singleFileInLargeDirectoryUsesBoundedQueueWindowForClickAndPlayAll() {
         val large = (0..500).map { media("Large/Clip${it.toString().padStart(3, '0')}.mp4") }
-        var opened: LibraryMedia? = null
         compose.setContent { ZivTheme {
-            LibraryScreen(roots, large, null, 0, null, {}, {}, {}, {}, { opened = it }, {}, {},
+            LibraryScreen(roots, large, null, 0, null, {}, {}, {}, {}, {}, {}, {},
                 onOpenQueue = { items, start -> queue = items; index = start })
         } }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Large").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Large").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Clip000.mp4").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Clip000.mp4").performClick()
-        compose.runOnIdle { assertEquals(large[0], opened); assertEquals(null, queue) }
+        compose.runOnIdle { assertEquals(large.take(500), queue); assertEquals(0, index) }
+        queue = null
+        index = -1
         compose.onNodeWithContentDescription(context.getString(LibraryR.string.library_play_all)).performClick()
-        compose.runOnIdle { assertEquals(large, queue); assertEquals(0, index) }
+        compose.runOnIdle { assertEquals(large.take(500), queue); assertEquals(0, index) }
     }
 
     @Test fun selectedDirectorySurvivesPendingIndexButReturnsHomeAfterRemoval() {

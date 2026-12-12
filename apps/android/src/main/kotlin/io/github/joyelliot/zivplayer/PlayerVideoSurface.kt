@@ -5,9 +5,13 @@
 package io.github.joyelliot.zivplayer
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -33,7 +37,9 @@ import io.github.joyelliot.zivplayer.core.model.VideoFit
 import io.github.joyelliot.zivplayer.platform.playback.VideoSurfaceRequests
 import io.github.joyelliot.zivplayer.platform.playback.createPlaybackAssOverlay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -46,9 +52,14 @@ internal fun PlayerVideoSurface(
     videoFit: VideoFit = VideoFit.FIT,
     useSurfaceView: Boolean = false,
     options: PlaybackOptions = PlaybackOptions(),
+    onCaptureAvailable: (((suspend () -> Bitmap?)?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val viewport = remember(context) { VideoViewport(context) }
+    DisposableEffect(viewport, onCaptureAvailable) {
+        onCaptureAvailable?.invoke { viewport.captureFrame() }
+        onDispose { onCaptureAvailable?.invoke(null) }
+    }
     LaunchedEffect(viewport) {
         VideoSurfaceRequests.renderedToken.collect { viewport.onFrameRendered(it) }
     }
@@ -173,6 +184,37 @@ internal class VideoViewport(context: Context) : FrameLayout(context) {
 
     fun onFrameRendered(token: Long) {
         if (directOutputActive && token == surfaceToken && VideoSurfaceRequests.isCurrent(token)) textureView.alpha = 0f
+    }
+
+    suspend fun captureFrame(): Bitmap? = withContext(Dispatchers.Main.immediate) {
+        if (directOutputActive && surfaceView.isVisible && surfaceView.holder.surface.isValid) {
+            val w = surfaceView.width.coerceAtLeast(1)
+            val h = surfaceView.height.coerceAtLeast(1)
+            if (w <= 1 || h <= 1) return@withContext null
+            val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val thread = HandlerThread("ZivPixelCopy").apply { start() }
+            try {
+                val ok = suspendCancellableCoroutine { cont ->
+                    runCatching {
+                        PixelCopy.request(
+                            surfaceView,
+                            target,
+                            { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
+                            Handler(thread.looper),
+                        )
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }
+                if (ok) target else { target.recycle(); null }
+            } finally {
+                thread.quitSafely()
+            }
+        } else if (textureView.isAvailable && textureView.width > 0 && textureView.height > 0) {
+            textureView.getBitmap(textureView.width, textureView.height)
+        } else {
+            null
+        }
     }
 
     fun configure(aspectRatio: Float, fit: VideoFit, direct: Boolean, options: PlaybackOptions, font: Typeface?) {
