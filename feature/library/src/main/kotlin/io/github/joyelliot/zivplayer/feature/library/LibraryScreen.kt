@@ -2,6 +2,19 @@
 
 package io.github.joyelliot.zivplayer.feature.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +49,7 @@ private enum class Sort { NAME, MODIFIED, SIZE }
 private enum class Menu { HOME, SORT, MANAGE, MEDIA, MEDIA_INFO, FOLDER }
 private const val MAX_LIBRARY_QUEUE_ITEMS = 500
 private data class LibrarySnapshot(val request: Any, val media: List<LibraryMedia>, val directories: List<LibraryDirectory>)
+private data class LibraryNavTarget(val browseMedia: Boolean, val folderId: String?, val path: String)
 
 @Composable
 fun LibraryScreen(
@@ -168,10 +182,23 @@ fun LibraryScreen(
             ZivLibraryIconButton(ZivPlaybackIcon.SORT, stringResource(R.string.library_sort), { menu = Menu.SORT })
             ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_item_actions), { menu = Menu.HOME })
         }
-        if (searching) Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
-            ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
-        } else ZivSearchEntry(stringResource(R.string.library_search), { searching = true }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        AnimatedContent(
+            targetState = searching,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.98f) togetherWith fadeOut(tween(120)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "library_search_bar",
+        ) { isSearching ->
+            if (isSearching) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
+                    ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
+                }
+            } else {
+                ZivSearchEntry(stringResource(R.string.library_search), { searching = true }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -189,43 +216,65 @@ fun LibraryScreen(
                 ZivLibraryChip(stringResource(item.label()), chipSelected) { filter = item }
             }
         }
-        if (scanningFolderId != null) {
+        AnimatedVisibility(
+            visible = scanningFolderId != null,
+            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.90f, stiffness = 460f)),
+            exit = fadeOut(tween(130)) + shrinkVertically(tween(140)),
+        ) {
             ZivScanningBanner(
                 text = pluralStringResource(R.plurals.library_found, scannedCount, scannedCount),
                 cancelDescription = stringResource(R.string.library_cancel),
                 onCancel = onCancelScan,
             )
         }
-        message?.let { ZivStatusText(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-        if (onRequestMediaAccess != null &&
+        var lastMessage by remember { mutableStateOf<String?>(null) }
+        if (message != null) lastMessage = message
+        AnimatedVisibility(
+            visible = message != null,
+            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.90f, stiffness = 460f)),
+            exit = fadeOut(tween(130)) + shrinkVertically(tween(140)),
+        ) {
+            lastMessage?.let { ZivStatusText(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+        }
+        val showMediaAccessCard = onRequestMediaAccess != null &&
             ((mediaAccess == MediaStoreAccessState.DENIED && directories.isNotEmpty()) ||
                 mediaAccess == MediaStoreAccessState.PARTIAL)
+        AnimatedVisibility(
+            visible = showMediaAccessCard,
+            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.90f, stiffness = 460f)),
+            exit = fadeOut(tween(130)) + shrinkVertically(tween(140)),
         ) {
-            ZivCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ZivLibraryText(
-                        text = stringResource(
-                            if (mediaAccess == MediaStoreAccessState.PARTIAL) R.string.library_partial_access_hint
-                            else R.string.library_media_access_banner,
-                        ),
-                        modifier = Modifier.weight(1f),
-                        secondary = true,
-                    )
-                    ZivSecondaryButton(
-                        text = stringResource(
-                            if (mediaAccess == MediaStoreAccessState.PARTIAL) R.string.library_manage_access
-                            else R.string.library_allow_access,
-                        ),
-                        onClick = onRequestMediaAccess,
-                    )
+            if (onRequestMediaAccess != null) {
+                ZivCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ZivLibraryText(
+                            text = stringResource(
+                                if (mediaAccess == MediaStoreAccessState.PARTIAL) R.string.library_partial_access_hint
+                                else R.string.library_media_access_banner,
+                            ),
+                            modifier = Modifier.weight(1f),
+                            secondary = true,
+                        )
+                        ZivSecondaryButton(
+                            text = stringResource(
+                                if (mediaAccess == MediaStoreAccessState.PARTIAL) R.string.library_manage_access
+                                else R.string.library_allow_access,
+                            ),
+                            onClick = onRequestMediaAccess,
+                        )
+                    }
                 }
             }
         }
-        if (browseMedia) {
+        AnimatedVisibility(
+            visible = browseMedia,
+            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.90f, stiffness = 460f)),
+            exit = fadeOut(tween(130)) + shrinkVertically(tween(140)),
+        ) {
             val playAllLabel = stringResource(R.string.library_play_all)
             val folderPrefix = selectedFolder?.let { folder ->
                 if (selectedPath.isEmpty()) "${folder.name} · " else "${folder.name} › $selectedPath · "
@@ -252,75 +301,141 @@ fun LibraryScreen(
                 )
             }
         }
-        if (loading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { ZivLoadingIndicator() }
-        else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
-            if (!browseMedia) {
-                items(directories, key = { it.key }) { directory ->
-                    val files = directory.media
-                    val audio = directory.audioCount
-                    val count = mediaCountText(files.size - audio, audio)
-                    val status = folderStatus(directory.root.status)
-                    val location = if (directory.path.isEmpty()) null else "${directory.root.name}/${directory.path}"
-                    ZivLibraryRow(directory.name, listOfNotNull(count, location, status).joinToString(" · "), ZivPlaybackIcon.FOLDER,
-                        onClick = { selectedFolderId = directory.root.id; selectedPath = directory.path; search = ""; searching = false }) {
-                        ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_folder_actions, directory.name), {
-                            actionFolder = directory.root; menu = Menu.FOLDER
-                        })
-                    }
+        var lastDirectories by remember { mutableStateOf<List<LibraryDirectory>>(emptyList()) }
+        var lastShown by remember { mutableStateOf<List<LibraryMedia>>(emptyList()) }
+        if (currentProjection != null) {
+            if (!browseMedia) lastDirectories = currentProjection.directories
+            else lastShown = currentProjection.media
+        }
+        val navTarget = LibraryNavTarget(browseMedia, selectedFolderId, selectedPath)
+        AnimatedContent(
+            targetState = navTarget,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val forward = targetState.browseMedia && !initialState.browseMedia
+                val backward = !targetState.browseMedia && initialState.browseMedia
+                val enter = when {
+                    forward -> fadeIn(tween(200)) + slideInHorizontally(spring(dampingRatio = 0.90f, stiffness = 440f)) { it / 10 }
+                    backward -> fadeIn(tween(200)) + slideInHorizontally(spring(dampingRatio = 0.90f, stiffness = 440f)) { -it / 10 }
+                    else -> fadeIn(tween(180))
                 }
-                if (!loading && directories.isEmpty()) item {
-                    val canGrantMedia = mediaAccess == MediaStoreAccessState.DENIED && onRequestMediaAccess != null
-                    ZivEmptyState(
-                        icon = ZivPlaybackIcon.FOLDER,
-                        message = stringResource(
-                            when {
-                                canGrantMedia -> R.string.library_media_access_hint
-                                folders.isEmpty() -> R.string.library_folder_hint
-                                else -> R.string.library_empty
-                            },
-                        ),
-                        action = when {
-                            canGrantMedia -> ({
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ZivPrimaryButton(stringResource(R.string.library_allow_access), onRequestMediaAccess)
-                                    ZivSecondaryButton(stringResource(R.string.library_add_folder), onAddFolder)
-                                }
-                            })
-                            folders.isEmpty() -> ({
-                                ZivPrimaryButton(stringResource(R.string.library_add_folder), onAddFolder)
-                            })
-                            else -> null
-                        },
-                    )
+                val exit = when {
+                    forward -> fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 12 }
+                    backward -> fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { it / 10 }
+                    else -> fadeOut(tween(120))
                 }
+                (enter togetherWith exit).using(SizeTransform(clip = false))
+            },
+            label = "library_content_transition",
+        ) { target ->
+            val isActiveTarget = target == navTarget
+            if (isActiveTarget && loading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ZivLoadingIndicator() }
             } else {
-                items(shown, key = { "${it.folderId}:${it.sourceUri.value}" }) { item ->
-                    val audio = MediaFileClassifier.isAudio(item.title, item.mimeType)
-                    val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
-                    val favBadge = if (item.favorite) "★" else null
-                    val detail = listOfNotNull(
-                        favBadge,
-                        ext,
-                        item.sizeBytes?.let(::formatLibrarySize),
-                        item.directoryPath().takeIf { it.isNotBlank() && selectedFolderId == null },
-                    ).joinToString(" · ")
-                    ZivLibraryRow(item.title, detail, if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-                        onClick = {
-                            val idx = shown.indexOf(item).coerceAtLeast(0)
-                            val (window, startIdx) = buildLibraryQueueWindow(shown, idx)
-                            onOpenQueue(window, startIdx)
-                        }, leading = mediaPreview?.let { preview -> { preview(item) } }) {
-                        ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_file_actions, item.title), { actionMedia = item; menu = Menu.MEDIA })
+                val branchListState = if (isActiveTarget) listState else rememberLazyListState()
+                val branchDirectories = if (isActiveTarget) directories else lastDirectories
+                val branchShown = if (isActiveTarget) shown else lastShown
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = branchListState,
+                    contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
+                ) {
+                    if (!target.browseMedia) {
+                        items(branchDirectories, key = { it.key }) { directory ->
+                            val files = directory.media
+                            val audio = directory.audioCount
+                            val count = mediaCountText(files.size - audio, audio)
+                            val status = folderStatus(directory.root.status)
+                            val location = if (directory.path.isEmpty()) null else "${directory.root.name}/${directory.path}"
+                            ZivLibraryRow(
+                                directory.name,
+                                listOfNotNull(count, location, status).joinToString(" · "),
+                                ZivPlaybackIcon.FOLDER,
+                                onClick = {
+                                    if (isActiveTarget) {
+                                        selectedFolderId = directory.root.id
+                                        selectedPath = directory.path
+                                        search = ""
+                                        searching = false
+                                    }
+                                },
+                                modifier = Modifier.animateItem(),
+                                enabled = isActiveTarget,
+                            ) {
+                                ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_folder_actions, directory.name), {
+                                    actionFolder = directory.root; menu = Menu.FOLDER
+                                }, enabled = isActiveTarget)
+                            }
+                        }
+                        if (isActiveTarget && !loading && branchDirectories.isEmpty()) item {
+                            val canGrantMedia = mediaAccess == MediaStoreAccessState.DENIED && onRequestMediaAccess != null
+                            ZivEmptyState(
+                                icon = ZivPlaybackIcon.FOLDER,
+                                message = stringResource(
+                                    when {
+                                        canGrantMedia -> R.string.library_media_access_hint
+                                        folders.isEmpty() -> R.string.library_folder_hint
+                                        else -> R.string.library_empty
+                                    },
+                                ),
+                                action = when {
+                                    canGrantMedia -> ({
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ZivPrimaryButton(stringResource(R.string.library_allow_access), onRequestMediaAccess)
+                                            ZivSecondaryButton(stringResource(R.string.library_add_folder), onAddFolder)
+                                        }
+                                    })
+                                    folders.isEmpty() -> ({
+                                        ZivPrimaryButton(stringResource(R.string.library_add_folder), onAddFolder)
+                                    })
+                                    else -> null
+                                },
+                            )
+                        }
+                    } else {
+                        items(branchShown, key = { "${it.folderId}:${it.sourceUri.value}" }) { item ->
+                            val audio = MediaFileClassifier.isAudio(item.title, item.mimeType)
+                            val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
+                            val favBadge = if (item.favorite) "★" else null
+                            val detail = listOfNotNull(
+                                favBadge,
+                                ext,
+                                item.sizeBytes?.let(::formatLibrarySize),
+                                item.directoryPath().takeIf { it.isNotBlank() && target.folderId == null },
+                            ).joinToString(" · ")
+                            ZivLibraryRow(
+                                item.title,
+                                detail,
+                                if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                                onClick = {
+                                    if (isActiveTarget) {
+                                        val idx = branchShown.indexOf(item).coerceAtLeast(0)
+                                        val (window, startIdx) = buildLibraryQueueWindow(branchShown, idx)
+                                        onOpenQueue(window, startIdx)
+                                    }
+                                },
+                                modifier = Modifier.animateItem(),
+                                enabled = isActiveTarget,
+                                leading = mediaPreview?.let { preview -> { preview(item) } },
+                            ) {
+                                ZivLibraryIconButton(
+                                    ZivPlaybackIcon.MORE,
+                                    stringResource(R.string.library_file_actions, item.title),
+                                    { actionMedia = item; menu = Menu.MEDIA },
+                                    enabled = isActiveTarget,
+                                )
+                            }
+                        }
+                        if (isActiveTarget && !loading && branchShown.isEmpty()) item {
+                            ZivEmptyState(
+                                icon = if (mediaKind == LibraryMediaKind.AUDIO) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                                message = stringResource(R.string.library_empty),
+                            )
+                        }
                     }
-                }
-                if (!loading && shown.isEmpty()) item {
-                    ZivEmptyState(
-                        icon = if (mediaKind == LibraryMediaKind.AUDIO) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-                        message = stringResource(R.string.library_empty),
-                    )
                 }
             }
         }

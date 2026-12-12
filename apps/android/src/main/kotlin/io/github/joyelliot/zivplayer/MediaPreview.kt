@@ -3,13 +3,17 @@
 package io.github.joyelliot.zivplayer
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -21,10 +25,10 @@ import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
-import androidx.compose.foundation.Canvas
-import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowAnchor
 import io.github.joyelliot.zivplayer.designsystem.ZivInsets
+import io.github.joyelliot.zivplayer.designsystem.ZivShapes
+import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 
 internal val LibraryMedia.previewRowKey get() = "${folderId}:${sourceUri.value}"
 
@@ -81,11 +85,28 @@ private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }
 
 @Composable
 internal fun PreviewImage(bitmap: Bitmap?, audio: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    if (bitmap != null) {
-        Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = modifier.clip(shape).testTag(if (audio) "audio_cover" else "video_preview"))
-    } else {
-        Canvas(modifier.clip(shape).testTag("media_preview_placeholder")) { drawArtworkPlaceholder(audio, size) }
+    val shape = ZivShapes.Small
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (bitmap != null) 1f else 0f,
+        animationSpec = tween(220),
+        label = "preview_crossfade",
+    )
+    Box(modifier.clip(shape)) {
+        if (bitmap == null || imageAlpha < 0.99f) {
+            Canvas(Modifier.matchParentSize().testTag("media_preview_placeholder")) {
+                drawArtworkPlaceholder(audio, size)
+            }
+        }
+        if (bitmap != null) {
+            Image(
+                bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = imageAlpha }
+                    .testTag(if (audio) "audio_cover" else "video_preview"),
+            )
+        }
     }
 }
