@@ -3,7 +3,7 @@
 package io.github.joyelliot.zivplayer.designsystem
 
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +39,7 @@ class ZivPageStackState internal constructor(
         require(route.isNotBlank())
         entries = entries + ZivPageEntry(nextId++, route)
         coverage = 0f // Same-frame handoff: never draw the new page at full coverage first.
-        settle(1f, 320)
+        settle(1f)
         return true
     }
 
@@ -47,7 +47,7 @@ class ZivPageStackState internal constructor(
         if (!canPop || popping) return false
         backToken = null
         popping = true
-        settle(0f, (320 * coverage).toInt().coerceAtLeast(120)) {
+        settle(0f) {
             entries = entries.dropLast(1)
             coverage = 1f
             popping = false
@@ -76,16 +76,20 @@ class ZivPageStackState internal constructor(
     internal fun cancelBack(token: Long? = backToken) {
         if (token != null && backToken == token) {
             backToken = null
-            settle(1f, 160)
+            settle(1f, stiffness = 520f)
         }
     }
 
-    private fun settle(target: Float, duration: Int, finished: () -> Unit = {}) {
+    private fun settle(target: Float, stiffness: Float = 380f, finished: () -> Unit = {}) {
         val token = ++generation
         motion?.cancel()
         isTransitionRunning = true
         motion = scope.launch {
-            animate(coverage, target, animationSpec = tween(duration)) { value, _ ->
+            animate(
+                initialValue = coverage,
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = stiffness, visibilityThreshold = 0.001f),
+            ) { value, _ ->
                 if (generation == token) coverage = value
             }
             if (generation == token) {

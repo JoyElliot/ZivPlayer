@@ -18,7 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -74,12 +73,17 @@ fun ZivPageHeader(
 
 @Composable
 fun ZivSearchEntry(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.05f))
-            .clickable(role = Role.Button, onClick = onClick)
+        modifier
+            .zivPressScale(interaction, pressedScale = 0.985f)
+            .fillMaxWidth()
+            .clip(ZivShapes.Capsule)
+            .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.055f))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
-            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -90,14 +94,14 @@ fun ZivSearchEntry(label: String, onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 @Composable
-fun ZivLibraryTile(icon: ZivPlaybackIcon, modifier: Modifier = Modifier, cornerRadius: Dp = 16.dp) {
+fun ZivLibraryTile(icon: ZivPlaybackIcon, modifier: Modifier = Modifier, cornerRadius: Dp = 14.dp) {
     val colors = MiuixTheme.colorScheme
     Box(
-        modifier.size(48.dp).clip(RoundedCornerShape(cornerRadius))
+        modifier.size(48.dp).clip(ZivSmoothRoundedShape(cornerRadius))
             .background(colors.primary.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
     ) {
-        ZivPlaybackGlyph(icon, Modifier.size(25.dp), color = colors.primary)
+        ZivPlaybackGlyph(icon, Modifier.size(24.dp), color = colors.primary)
     }
 }
 
@@ -120,9 +124,9 @@ private fun SimpleNavigationBar(items: List<ZivNavigationItem>, selectedIndex: I
     val colors = MiuixTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
         .testTag("app_playback_dock"), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(ZivShapes.Sheet)
             .background(colors.surfaceContainer)
-            .border(1.dp, colors.onBackground.copy(alpha = 0.06f), RoundedCornerShape(24.dp))) {
+            .border(1.dp, colors.onBackground.copy(alpha = 0.06f), ZivShapes.Sheet)) {
             nowPlaying?.let { content ->
                 Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
                     .testTag("app_playback_card")) { content() }
@@ -140,7 +144,7 @@ private fun SimpleNavigationBar(items: List<ZivNavigationItem>, selectedIndex: I
                     val selected = index == selectedIndex
                     val emphasis by animateFloatAsState(if (selected) 1f else 0f,
                         spring(dampingRatio = 0.85f, stiffness = 500f), label = "navigation emphasis")
-                    Column(Modifier.weight(1f).heightIn(min = 54.dp).clip(RoundedCornerShape(18.dp))
+                    Column(Modifier.weight(1f).heightIn(min = 54.dp).clip(ZivShapes.Capsule)
                         .background(colors.primary.copy(alpha = 0.10f * emphasis))
                         .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
                         .testTag(item.testTag).padding(vertical = 5.dp),
@@ -161,7 +165,7 @@ private fun SimpleNavigationBar(items: List<ZivNavigationItem>, selectedIndex: I
 
 @Composable
 fun ZivMiniPlayerSurface(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = ZivShapes.Medium
     Box(modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button, onClick = onClick)) {
         content()
     }

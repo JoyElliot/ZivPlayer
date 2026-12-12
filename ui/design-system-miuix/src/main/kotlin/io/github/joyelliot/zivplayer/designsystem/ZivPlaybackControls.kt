@@ -21,11 +21,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,7 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, SHUFFLE, INFO, VOLUME, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, CHEVRON_RIGHT }
+enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, SHUFFLE, INFO, VOLUME, BRIGHTNESS, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, CHEVRON_RIGHT }
 
 /** Small source-owned icons keep playback controls independent of a second UI toolkit. */
 @Composable
@@ -56,10 +59,21 @@ fun ZivPlaybackIconButton(
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f,
-        spring(dampingRatio = 0.7f, stiffness = 700f), label = "playback press")
+        ZivMotion.QuickSpring, label = "playback press")
+    val highlightAlpha by animateFloatAsState(
+        when {
+            !enabled -> 0f
+            pressed -> if (prominent) 0.24f else 0.16f
+            focused -> 0.28f
+            prominent -> 0.15f
+            else -> 0f
+        },
+        ZivMotion.QuickSpring,
+        label = "playback highlight",
+    )
     Box(
-        modifier.size(if (prominent) 56.dp else 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
-            .background(color.copy(alpha = when { focused -> 0.28f; prominent -> 0.13f; else -> 0f }))
+        modifier.size(if (prominent) 58.dp else 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+            .background(color.copy(alpha = highlightAlpha))
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -77,112 +91,130 @@ fun ZivPlaybackGlyph(icon: ZivPlaybackIcon, modifier: Modifier = Modifier.size(2
     Canvas(modifier) {
         val ink = color.copy(alpha = if (enabled) color.alpha else color.alpha * 0.35f)
         val unit = size.minDimension / 24f
+        val roundStroke = Stroke(1.85f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(
-            ink, Offset(x1 * unit, y1 * unit), Offset(x2 * unit, y2 * unit), 1.8f * unit, StrokeCap.Round,
+            ink, Offset(x1 * unit, y1 * unit), Offset(x2 * unit, y2 * unit), 1.85f * unit, StrokeCap.Round,
         )
         fun play(left: Float, right: Float) {
-            drawPath(Path().apply {
-                moveTo(left * unit, 5f * unit); lineTo(right * unit, 12f * unit)
-                lineTo(left * unit, 19f * unit); close()
-            }, ink)
+            val triangle = Path().apply {
+                moveTo(left * unit, 6f * unit)
+                lineTo(right * unit, 12f * unit)
+                lineTo(left * unit, 18f * unit)
+                close()
+            }
+            drawPath(triangle, ink, style = Fill)
+            drawPath(triangle, ink, style = Stroke(2.2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         when (icon) {
             ZivPlaybackIcon.SEARCH -> {
-                drawCircle(ink, 7f * unit, Offset(10f * unit, 10f * unit), style = Stroke(1.8f * unit))
-                line(15f, 15f, 21f, 21f)
+                drawCircle(ink, 7f * unit, Offset(10f * unit, 10f * unit), style = roundStroke)
+                line(15.2f, 15.2f, 20.5f, 20.5f)
             }
             ZivPlaybackIcon.SORT -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 15f, 12f); line(4f, 18f, 10f, 18f) }
-            ZivPlaybackIcon.ADD -> { line(12f, 4f, 12f, 20f); line(4f, 12f, 20f, 12f) }
+            ZivPlaybackIcon.ADD -> { line(12f, 4.5f, 12f, 19.5f); line(4.5f, 12f, 19.5f, 12f) }
             ZivPlaybackIcon.SETTINGS -> {
-                listOf(6f, 12f, 18f).forEach { line(3f, it, 21f, it) }
+                listOf(6f, 12f, 18f).forEach { line(3.5f, it, 20.5f, it) }
                 listOf(Offset(8f, 6f), Offset(16f, 12f), Offset(10f, 18f)).forEach {
                     drawCircle(ink, 2.5f * unit, it * unit)
                 }
             }
             ZivPlaybackIcon.HISTORY -> {
-                drawArc(ink, -90f, 300f, false, Offset(3f * unit, 3f * unit), Size(18f * unit, 18f * unit), style = Stroke(1.8f * unit))
+                drawArc(ink, -90f, 300f, false, Offset(3f * unit, 3f * unit), Size(18f * unit, 18f * unit), style = roundStroke)
                 line(12f, 7f, 12f, 12f); line(12f, 12f, 16f, 14f)
             }
             ZivPlaybackIcon.PIP -> {
-                drawRoundRect(ink, Offset(2f * unit, 4f * unit), Size(20f * unit, 16f * unit), style = Stroke(1.8f * unit))
-                drawRect(ink, Offset(12f * unit, 11f * unit), Size(7f * unit, 6f * unit))
+                drawRoundRect(ink, Offset(2.5f * unit, 4.5f * unit), Size(19f * unit, 15f * unit), CornerRadius(3.5f * unit), style = roundStroke)
+                drawRoundRect(ink, Offset(12f * unit, 11f * unit), Size(7f * unit, 5.8f * unit), CornerRadius(1.8f * unit))
             }
-            ZivPlaybackIcon.PLAY -> play(8f, 19f)
+            ZivPlaybackIcon.PLAY -> play(8.5f, 18.5f)
             ZivPlaybackIcon.PAUSE -> {
-                drawRoundRect(ink, Offset(6f * unit, 5f * unit), Size(4f * unit, 14f * unit))
-                drawRoundRect(ink, Offset(14f * unit, 5f * unit), Size(4f * unit, 14f * unit))
+                drawRoundRect(ink, Offset(6f * unit, 5f * unit), Size(4f * unit, 14f * unit), CornerRadius(1.8f * unit))
+                drawRoundRect(ink, Offset(14f * unit, 5f * unit), Size(4f * unit, 14f * unit), CornerRadius(1.8f * unit))
             }
-            ZivPlaybackIcon.BACK -> { line(10f, 5f, 3f, 12f); line(3f, 12f, 10f, 19f); line(3f, 12f, 21f, 12f) }
-            ZivPlaybackIcon.MORE -> listOf(5f, 12f, 19f).forEach { drawCircle(ink, 1.6f * unit, Offset(12f * unit, it * unit)) }
-            ZivPlaybackIcon.PREVIOUS -> { play(17f, 7f); line(5f, 5f, 5f, 19f) }
-            ZivPlaybackIcon.NEXT -> { play(7f, 17f); line(19f, 5f, 19f, 19f) }
-            ZivPlaybackIcon.LIST -> listOf(6f, 12f, 18f).forEach { line(8f, it, 21f, it); drawCircle(ink, unit, Offset(3f * unit, it * unit)) }
+            ZivPlaybackIcon.BACK -> { line(10f, 5f, 3.5f, 12f); line(3.5f, 12f, 10f, 19f); line(3.5f, 12f, 20.5f, 12f) }
+            ZivPlaybackIcon.MORE -> listOf(5.5f, 12f, 18.5f).forEach { drawCircle(ink, 1.7f * unit, Offset(12f * unit, it * unit)) }
+            ZivPlaybackIcon.PREVIOUS -> { play(16.5f, 8f); line(5.5f, 5.5f, 5.5f, 18.5f) }
+            ZivPlaybackIcon.NEXT -> { play(7.5f, 16f); line(18.5f, 5.5f, 18.5f, 18.5f) }
+            ZivPlaybackIcon.LIST -> listOf(6f, 12f, 18f).forEach { line(8f, it, 20.5f, it); drawCircle(ink, 1.2f * unit, Offset(3.5f * unit, it * unit)) }
             ZivPlaybackIcon.FULLSCREEN -> {
-                line(4f, 9f, 4f, 4f); line(4f, 4f, 9f, 4f); line(15f, 4f, 20f, 4f); line(20f, 4f, 20f, 9f)
-                line(4f, 15f, 4f, 20f); line(4f, 20f, 9f, 20f); line(15f, 20f, 20f, 20f); line(20f, 20f, 20f, 15f)
+                line(4f, 9f, 4f, 4.5f); line(4f, 4.5f, 8.5f, 4.5f); line(15.5f, 4.5f, 20f, 4.5f); line(20f, 4.5f, 20f, 9f)
+                line(4f, 15f, 4f, 19.5f); line(4f, 19.5f, 8.5f, 19.5f); line(15.5f, 19.5f, 20f, 19.5f); line(20f, 19.5f, 20f, 15f)
             }
             ZivPlaybackIcon.FOLDER -> drawPath(Path().apply {
-                moveTo(3f * unit, 6f * unit); lineTo(10f * unit, 6f * unit); lineTo(12f * unit, 9f * unit)
-                lineTo(21f * unit, 9f * unit); lineTo(21f * unit, 19f * unit); lineTo(3f * unit, 19f * unit); close()
-            }, ink, style = Stroke(1.8f * unit))
-            ZivPlaybackIcon.CLOSE -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
-            ZivPlaybackIcon.CHECK -> { line(4f, 12f, 9f, 17f); line(9f, 17f, 20f, 6f) }
+                moveTo(3.5f * unit, 6.5f * unit); lineTo(9.8f * unit, 6.5f * unit); lineTo(12f * unit, 9f * unit)
+                lineTo(20.5f * unit, 9f * unit); lineTo(20.5f * unit, 18.5f * unit); lineTo(3.5f * unit, 18.5f * unit); close()
+            }, ink, style = roundStroke)
+            ZivPlaybackIcon.CLOSE -> { line(6.5f, 6.5f, 17.5f, 17.5f); line(17.5f, 6.5f, 6.5f, 17.5f) }
+            ZivPlaybackIcon.CHECK -> { line(4.5f, 12.2f, 9.2f, 17f); line(9.2f, 17f, 19.5f, 6.5f) }
             ZivPlaybackIcon.AUDIO -> {
-                line(15f, 4f, 15f, 16f); line(15f, 4f, 20f, 3f)
+                line(15f, 4.5f, 15f, 16f); line(15f, 4.5f, 20f, 3.5f)
                 drawOval(ink, Offset(6f * unit, 14f * unit), Size(9f * unit, 7f * unit))
             }
             ZivPlaybackIcon.SUBTITLES -> {
-                drawRoundRect(ink, Offset(3f * unit, 5f * unit), Size(18f * unit, 14f * unit), style = Stroke(1.8f * unit))
-                line(6f, 11f, 10f, 11f); line(13f, 11f, 18f, 11f)
-                line(6f, 15f, 14f, 15f); line(17f, 15f, 18f, 15f)
+                drawRoundRect(ink, Offset(3f * unit, 5f * unit), Size(18f * unit, 14f * unit), CornerRadius(3.5f * unit), style = roundStroke)
+                line(6.5f, 11f, 10.5f, 11f); line(13.5f, 11f, 17.5f, 11f)
+                line(6.5f, 15f, 14f, 15f); line(16.8f, 15f, 17.5f, 15f)
             }
             ZivPlaybackIcon.LOCK, ZivPlaybackIcon.UNLOCK -> {
-                drawRoundRect(ink, Offset(5f * unit, 11f * unit), Size(14f * unit, 10f * unit), style = Stroke(1.8f * unit))
+                drawRoundRect(ink, Offset(5f * unit, 11f * unit), Size(14f * unit, 9.5f * unit), CornerRadius(3.2f * unit), style = roundStroke)
                 drawPath(Path().apply {
                     moveTo(8f * unit, 11f * unit); lineTo(8f * unit, 7f * unit)
-                    cubicTo(8f * unit, 1f * unit, 16f * unit, 1f * unit, 16f * unit, 7f * unit)
+                    cubicTo(8f * unit, 1.5f * unit, 16f * unit, 1.5f * unit, 16f * unit, 7f * unit)
                     if (icon == ZivPlaybackIcon.LOCK) lineTo(16f * unit, 11f * unit)
-                }, ink, style = Stroke(1.8f * unit))
-                drawCircle(ink, 1.5f * unit, Offset(12f * unit, 16f * unit))
+                }, ink, style = roundStroke)
+                drawCircle(ink, 1.5f * unit, Offset(12f * unit, 15.8f * unit))
             }
             ZivPlaybackIcon.FIT -> {
-                drawRoundRect(ink, Offset(2f * unit, 5f * unit), Size(20f * unit, 14f * unit), style = Stroke(1.8f * unit))
-                line(7f, 6f, 7f, 18f); line(17f, 6f, 17f, 18f)
+                drawRoundRect(ink, Offset(2.5f * unit, 5f * unit), Size(19f * unit, 14f * unit), CornerRadius(3.5f * unit), style = roundStroke)
+                line(7.2f, 6.2f, 7.2f, 17.8f); line(16.8f, 6.2f, 16.8f, 17.8f)
             }
             ZivPlaybackIcon.SPEED -> {
-                drawArc(ink, 145f, 250f, false, Offset(3f * unit, 3f * unit), Size(18f * unit, 18f * unit), style = Stroke(1.8f * unit, cap = StrokeCap.Round))
+                drawArc(ink, 145f, 250f, false, Offset(3f * unit, 3f * unit), Size(18f * unit, 18f * unit), style = roundStroke)
                 line(12f, 13f, 17f, 7f); drawCircle(ink, 2f * unit, Offset(12f * unit, 13f * unit))
             }
             ZivPlaybackIcon.REPEAT -> {
-                line(4f, 10f, 4f, 6f); line(4f, 6f, 19f, 6f); line(16f, 3f, 19f, 6f); line(19f, 6f, 16f, 9f)
-                line(20f, 14f, 20f, 18f); line(20f, 18f, 5f, 18f); line(8f, 15f, 5f, 18f); line(5f, 18f, 8f, 21f)
+                line(4.5f, 10f, 4.5f, 6.5f); line(4.5f, 6.5f, 19f, 6.5f); line(16f, 3.5f, 19f, 6.5f); line(19f, 6.5f, 16f, 9.5f)
+                line(19.5f, 14f, 19.5f, 17.5f); line(19.5f, 17.5f, 5f, 17.5f); line(8f, 14.5f, 5f, 17.5f); line(5f, 17.5f, 8f, 20.5f)
             }
             ZivPlaybackIcon.SHUFFLE -> {
-                line(3f, 7f, 8f, 7f); line(8f, 7f, 15f, 17f); line(15f, 17f, 20f, 17f)
-                line(17f, 14f, 20f, 17f); line(20f, 17f, 17f, 20f)
-                line(3f, 17f, 8f, 17f); line(8f, 17f, 10.5f, 13.5f)
-                line(13.5f, 10.5f, 15f, 7f); line(15f, 7f, 20f, 7f)
-                line(17f, 4f, 20f, 7f); line(20f, 7f, 17f, 10f)
+                line(3.5f, 7f, 8f, 7f); line(8f, 7f, 15f, 17f); line(15f, 17f, 19.5f, 17f)
+                line(16.5f, 14f, 19.5f, 17f); line(19.5f, 17f, 16.5f, 20f)
+                line(3.5f, 17f, 8f, 17f); line(8f, 17f, 10.5f, 13.5f)
+                line(13.5f, 10.5f, 15f, 7f); line(15f, 7f, 19.5f, 7f)
+                line(16.5f, 4f, 19.5f, 7f); line(19.5f, 7f, 16.5f, 10f)
             }
             ZivPlaybackIcon.INFO -> {
-                drawCircle(ink, 9f * unit, Offset(12f * unit, 12f * unit), style = Stroke(1.8f * unit))
-                drawCircle(ink, 1.2f * unit, Offset(12f * unit, 8f * unit))
+                drawCircle(ink, 9f * unit, Offset(12f * unit, 12f * unit), style = roundStroke)
+                drawCircle(ink, 1.25f * unit, Offset(12f * unit, 8f * unit))
                 line(12f, 11f, 12f, 16.5f)
             }
             ZivPlaybackIcon.VOLUME -> {
-                drawPath(Path().apply { moveTo(3f * unit, 9f * unit); lineTo(7f * unit, 9f * unit); lineTo(12f * unit, 5f * unit); lineTo(12f * unit, 19f * unit); lineTo(7f * unit, 15f * unit); lineTo(3f * unit, 15f * unit); close() }, ink)
-                drawArc(ink, -60f, 120f, false, Offset(11f * unit, 5f * unit), Size(10f * unit, 14f * unit), style = Stroke(1.8f * unit, cap = StrokeCap.Round))
+                val speaker = Path().apply {
+                    moveTo(3.5f * unit, 9.5f * unit); lineTo(7.2f * unit, 9.5f * unit)
+                    lineTo(12f * unit, 5.5f * unit); lineTo(12f * unit, 18.5f * unit)
+                    lineTo(7.2f * unit, 14.5f * unit); lineTo(3.5f * unit, 14.5f * unit); close()
+                }
+                drawPath(speaker, ink, style = Fill)
+                drawPath(speaker, ink, style = Stroke(1.6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawArc(ink, -55f, 110f, false, Offset(11.5f * unit, 5.5f * unit), Size(9.5f * unit, 13f * unit), style = roundStroke)
+            }
+            ZivPlaybackIcon.BRIGHTNESS -> {
+                drawCircle(ink, 4.2f * unit, Offset(12f * unit, 12f * unit), style = roundStroke)
+                line(12f, 2.8f, 12f, 5f); line(12f, 19f, 12f, 21.2f)
+                line(2.8f, 12f, 5f, 12f); line(19f, 12f, 21.2f, 12f)
+                line(5.5f, 5.5f, 7.1f, 7.1f); line(16.9f, 16.9f, 18.5f, 18.5f)
+                line(18.5f, 5.5f, 16.9f, 7.1f); line(7.1f, 16.9f, 5.5f, 18.5f)
             }
             ZivPlaybackIcon.DELETE -> {
-                line(4f, 7f, 20f, 7f); line(9f, 4f, 15f, 4f)
-                drawRoundRect(ink, Offset(6f * unit, 7f * unit), Size(12f * unit, 13f * unit), style = Stroke(1.8f * unit))
+                line(4.5f, 7f, 19.5f, 7f); line(9f, 4.2f, 15f, 4.2f)
+                drawRoundRect(ink, Offset(6f * unit, 7f * unit), Size(12f * unit, 13f * unit), CornerRadius(2.8f * unit), style = roundStroke)
                 line(10f, 11f, 10f, 16f); line(14f, 11f, 14f, 16f)
             }
             ZivPlaybackIcon.CHEVRON_RIGHT -> {
-                line(9f, 6f, 15f, 12f); line(15f, 12f, 9f, 18f)
+                line(9f, 6.5f, 15f, 12f); line(15f, 12f, 9f, 17.5f)
             }
         }
-        }
+    }
 }
 
 @Composable
@@ -214,18 +246,35 @@ private fun AnimatedPlayPauseGlyph(pausedIcon: Boolean, modifier: Modifier, enab
             close()
         }
         rotate(180f * t) {
-            drawPath(polygon(listOf(Offset(7f, 4f), Offset(12f, 7.08f), Offset(12f, 16.92f), Offset(7f, 20f)),
-                listOf(Offset(6f, 5f), Offset(10f, 5f), Offset(10f, 19f), Offset(6f, 19f))), ink)
-            drawPath(polygon(listOf(Offset(12f, 7.08f), Offset(20f, 12f), Offset(20f, 12f), Offset(12f, 16.92f)),
-                listOf(Offset(14f, 5f), Offset(18f, 5f), Offset(18f, 19f), Offset(14f, 19f))), ink)
+            val leftHalf = polygon(
+                listOf(Offset(7.5f, 5f), Offset(12f, 7.6f), Offset(12f, 16.4f), Offset(7.5f, 19f)),
+                listOf(Offset(6.5f, 5.5f), Offset(10f, 5.5f), Offset(10f, 18.5f), Offset(6.5f, 18.5f)),
+            )
+            val rightHalf = polygon(
+                listOf(Offset(12f, 7.6f), Offset(19f, 12f), Offset(19f, 12f), Offset(12f, 16.4f)),
+                listOf(Offset(14f, 5.5f), Offset(17.5f, 5.5f), Offset(17.5f, 18.5f), Offset(14f, 18.5f)),
+            )
+            val softEdge = Stroke(1.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(leftHalf, ink, style = Fill)
+            drawPath(leftHalf, ink, style = softEdge)
+            drawPath(rightHalf, ink, style = Fill)
+            drawPath(rightHalf, ink, style = softEdge)
         }
     }
 }
 
 @Composable
 fun ZivPlaybackTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Box(modifier.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .zivPressScale(interaction, pressedScale = 0.94f, enabled = enabled)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         ZivPlaybackText(text, secondary = !enabled)
     }
 }

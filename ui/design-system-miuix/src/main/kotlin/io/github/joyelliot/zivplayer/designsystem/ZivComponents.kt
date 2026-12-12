@@ -9,6 +9,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,20 +24,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +55,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -65,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -106,10 +118,17 @@ fun ZivPrimaryButton(
     enabled: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
-    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-        .background(colors.primary.copy(alpha = if (enabled) 1f else 0.3f))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .zivPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
+            .heightIn(min = 48.dp)
+            .clip(ZivShapes.Capsule)
+            .background(colors.primary.copy(alpha = if (enabled) 1f else 0.3f))
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(text, color = colors.onPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
 }
@@ -123,16 +142,23 @@ fun ZivSecondaryButton(
     destructive: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     val danger = Color(0xFFE53935)
     val bg = if (destructive) danger.copy(alpha = if (enabled) 0.12f else 0.05f)
     else colors.surfaceContainer.copy(alpha = if (enabled) 1f else 0.5f)
     val fg = if (destructive) danger.copy(alpha = if (enabled) 1f else 0.4f)
     else colors.onBackground.copy(alpha = if (enabled) 1f else 0.4f)
-    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-        .background(bg)
-        .border(1.dp, if (destructive) danger.copy(alpha = 0.22f) else colors.onBackground.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .zivPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
+            .heightIn(min = 48.dp)
+            .clip(ZivShapes.Capsule)
+            .background(bg)
+            .border(1.dp, if (destructive) danger.copy(alpha = 0.22f) else colors.onBackground.copy(alpha = 0.08f), ZivShapes.Capsule)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(text, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
 }
@@ -143,10 +169,17 @@ fun ZivCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(MiuixTheme.colorScheme.surfaceContainer)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
-        content = content)
+    val shape = ZivShapes.Card
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .then(if (onClick != null) Modifier.zivPressScale(interaction, pressedScale = 0.98f) else Modifier)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick) else Modifier),
+        content = content,
+    )
 }
 
 @Composable
@@ -170,7 +203,7 @@ fun ZivSettingsGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(ZivShapes.Card)
                 .background(colors.surfaceContainer),
             content = content,
         )
@@ -282,9 +315,9 @@ fun ZivSettingsSelectRow(
         Spacer(Modifier.width(12.dp))
         Row(
             Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.primary.copy(alpha = if (enabled) 0.10f else 0.04f))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .clip(ZivShapes.Capsule)
+                .background(colors.primary.copy(alpha = if (enabled) 0.11f else 0.04f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -336,7 +369,7 @@ fun <T> ZivSegmentedRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(ZivShapes.Capsule)
                 .background(colors.onBackground.copy(alpha = 0.05f))
                 .selectableGroup()
                 .padding(4.dp),
@@ -344,12 +377,17 @@ fun <T> ZivSegmentedRow(
         ) {
             options.forEach { (optionValue, label) ->
                 val isSelected = optionValue == selected
+                val emphasis by animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
+                    animationSpec = ZivMotion.QuickSpring,
+                    label = "segmented_option",
+                )
                 Box(
                     Modifier
                         .weight(1f)
                         .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) colors.primary.copy(alpha = 0.16f) else Color.Transparent)
+                        .clip(ZivShapes.Capsule)
+                        .background(colors.primary.copy(alpha = 0.16f * emphasis))
                         .selectable(
                             selected = isSelected,
                             enabled = enabled,
@@ -361,7 +399,7 @@ fun <T> ZivSegmentedRow(
                 ) {
                     Text(
                         text = label,
-                        color = if (isSelected) colors.primary else colors.onSurfaceVariantSummary,
+                        color = lerp(colors.onSurfaceVariantSummary, colors.primary, emphasis.coerceIn(0f, 1f)),
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -422,9 +460,9 @@ fun ZivSettingsSliderCard(
             ) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primary.copy(alpha = 0.10f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .clip(ZivShapes.Capsule)
+                        .background(colors.primary.copy(alpha = 0.11f))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = valueText,
@@ -463,13 +501,15 @@ fun ZivSettingsSliderCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         quickActions.forEach { (label, action) ->
+                            val interaction = remember { MutableInteractionSource() }
                             Box(
                                 Modifier
                                     .weight(1f)
+                                    .zivPressScale(interaction, pressedScale = 0.94f)
                                     .heightIn(min = 38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(ZivShapes.Capsule)
                                     .background(colors.onBackground.copy(alpha = 0.06f))
-                                    .clickable(role = Role.Button, onClick = action)
+                                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action)
                                     .padding(horizontal = 6.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -534,17 +574,12 @@ fun ZivConfirmDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        ZivLibrarySurface(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .padding(20.dp),
-        ) {
+    ZivFloatingSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp)) {
             Text(title, color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             Text(message, color = colors.onSurfaceVariantSummary, fontSize = 14.sp)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ZivSecondaryButton(cancelText, onDismiss, Modifier.weight(1f))
                 if (destructive) {
@@ -552,6 +587,95 @@ fun ZivConfirmDialog(
                 } else {
                     ZivPrimaryButton(confirmText, onConfirm, Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+/** Smooth floating bottom sheet with spring entrance and swipe-down dismissal. */
+@Composable
+internal fun ZivFloatingSheet(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val dismissThresholdPx = with(LocalDensity.current) { 84.dp.toPx() }
+    var entered by remember { mutableStateOf(false) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = ZivMotion.StandardSpring,
+        label = "floating_sheet_enter",
+    )
+    val settledDrag by animateFloatAsState(
+        targetValue = if (dragging) dragOffsetPx else 0f,
+        animationSpec = ZivMotion.QuickSpring,
+        label = "floating_sheet_drag",
+    )
+    val effectiveDrag = if (dragging) dragOffsetPx else settledDrag
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            ZivLibrarySurface(
+                Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .graphicsLayer {
+                        val enterOffset = (1f - enterProgress) * 56.dp.toPx()
+                        translationY = enterOffset + effectiveDrag
+                        alpha = enterProgress.coerceIn(0f, 1f)
+                        val s = 0.96f + 0.04f * enterProgress
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(ZivShapes.Sheet)
+                    .border(1.dp, colors.onBackground.copy(alpha = 0.07f), ZivShapes.Sheet)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .pointerInput(dismissThresholdPx) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragging = true },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragOffsetPx = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                val shouldDismiss = dragOffsetPx >= dismissThresholdPx
+                                dragging = false
+                                dragOffsetPx = 0f
+                                if (shouldDismiss) onDismiss()
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                dragOffsetPx = 0f
+                            },
+                        )
+                    },
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(colors.onBackground.copy(alpha = 0.16f)),
+                    )
+                }
+                content()
             }
         }
     }
@@ -619,7 +743,7 @@ fun ZivStatusText(
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(ZivShapes.Medium)
             .background(colors.primary.copy(alpha = 0.10f))
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -716,13 +840,13 @@ fun ZivSubtitlePreviewBox(
             .fillMaxWidth()
             .padding(14.dp)
             .height(116.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(ZivShapes.Medium)
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF1A2230), Color(0xFF0E131B)),
                 ),
             )
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), ZivShapes.Medium)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         val topSpace = ((1f - verticalBias) * 8f).coerceAtLeast(0.01f)

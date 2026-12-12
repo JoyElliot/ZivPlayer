@@ -91,12 +91,15 @@ fun ZivPlaybackSlider(
         val end = Offset((size.width - inset).coerceAtLeast(inset), start.y)
         val width = (end.x - start.x).coerceAtLeast(0f)
         val alpha = if (enabled) 1f else 0.35f
-        val thickness = (3 + emphasis * 2).dp.toPx()
+        val thickness = (3.5f + emphasis * 2.5f).dp.toPx()
         drawLine(trackColor.copy(alpha = 0.18f * alpha), start, end, thickness, StrokeCap.Round)
         drawLine(trackColor.copy(alpha = 0.35f * alpha), start,
             Offset(start.x + bufferedValue.coerceIn(0f, 1f) * width, start.y), thickness, StrokeCap.Round)
         val thumb = Offset(start.x + position * width, start.y)
         drawLine(activeColor.copy(alpha = alpha), start, thumb, thickness, StrokeCap.Round)
-        drawCircle(activeColor.copy(alpha = alpha), (5 + emphasis * 2).dp.toPx(), thumb)
+        if (emphasis > 0.01f) {
+            drawCircle(activeColor.copy(alpha = 0.22f * emphasis * alpha), (10 + emphasis * 4).dp.toPx(), thumb)
+        }
+        drawCircle(activeColor.copy(alpha = alpha), (5.5f + emphasis * 2.2f).dp.toPx(), thumb)
     }
 }

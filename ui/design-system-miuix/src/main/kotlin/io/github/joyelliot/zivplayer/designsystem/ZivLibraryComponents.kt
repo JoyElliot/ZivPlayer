@@ -3,14 +3,13 @@
 package io.github.joyelliot.zivplayer.designsystem
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -80,20 +78,22 @@ fun ZivLibraryIconButton(
 @Composable
 fun ZivLibraryChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     val emphasis by animateFloatAsState(if (selected) 1f else 0f,
-        spring(dampingRatio = 1f, stiffness = 600f), label = "chip selection")
+        ZivMotion.QuickSpring, label = "chip selection")
     Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(lerp(colors.onBackground.copy(alpha = 0.05f), colors.primary.copy(alpha = 0.14f), emphasis))
-            .selectable(selected, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 48.dp)
+            .zivPressScale(interaction, pressedScale = 0.94f)
+            .clip(ZivShapes.Capsule)
+            .background(lerp(colors.onBackground.copy(alpha = 0.055f), colors.primary.copy(alpha = 0.15f), emphasis))
+            .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 44.dp)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+            color = lerp(colors.onSurfaceVariantSummary, colors.primary, emphasis.coerceIn(0f, 1f)),
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
@@ -141,7 +141,8 @@ fun ZivLibraryRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
+    val shape = ZivShapes.Card
+    val interaction = remember { MutableInteractionSource() }
     val anchor = if (leading != null) remember { ZivLibraryRowAnchor() } else null
     val expansion = LocalZivLibraryRowExpansion.current?.takeIf { it.source === anchor }
     val gutter = if (expansion == null) Modifier.padding(horizontal = ZivLibraryRowGutter) else Modifier.layout { measurable, constraints ->
@@ -151,7 +152,7 @@ fun ZivLibraryRow(
     }
     val surface = if (expansion == null) Modifier.clip(shape) else Modifier.graphicsLayer {
         val p = expansion.progress()
-        val start = 18.dp.toPx()
+        val start = 24.dp.toPx()
         fun radius(end: Float) = start + (end - start) * p
         val corners = expansion.corners
         this.shape = ZivWindowCorners(radius(corners.topLeft), radius(corners.topRight),
@@ -167,10 +168,11 @@ fun ZivLibraryRow(
             .padding(vertical = 4.dp)
             .then(gutter)
             .then(if (anchor == null) Modifier else Modifier.onGloballyPositioned { anchor.coordinates = it })
+            .then(if (expansion == null) Modifier.zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled) else Modifier)
             .then(surface)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
             .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.28f), shape) else Modifier)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .then(if (expansion == null) Modifier else Modifier.layout { measurable, constraints ->
                 val content = measurable.measure(constraints)
                 val height = expansion.originalHeight + expansion.addedHeight()
@@ -222,8 +224,8 @@ fun ZivEmptyState(
     ) {
         Box(
             Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .size(68.dp)
+                .clip(ZivShapes.Card)
                 .background(colors.primary.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -247,16 +249,10 @@ fun ZivLibraryDialog(
     closeDescription: String = stringResource(R.string.ziv_close),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        ZivLibrarySurface(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .padding(0.dp),
-        ) {
+    ZivFloatingSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
             Row(
-                Modifier.padding(start = 22.dp, top = 12.dp, end = 6.dp, bottom = 4.dp),
+                Modifier.padding(start = 22.dp, top = 6.dp, end = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -283,14 +279,16 @@ fun ZivLibraryDialog(
 @Composable
 fun ZivLibraryMenuItem(label: String, onClick: () -> Unit, selected: Boolean = false) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
+            .zivPressScale(interaction, pressedScale = 0.98f)
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(ZivShapes.Medium)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
             .heightIn(min = 50.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -318,7 +316,7 @@ fun ZivScanningBanner(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(ZivShapes.Medium)
             .background(colors.primary.copy(alpha = 0.08f))
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -337,14 +335,16 @@ fun ZivPlayAllButton(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .zivPressScale(interaction, pressedScale = 0.94f, enabled = enabled)
+            .clip(ZivShapes.Capsule)
             .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.04f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .heightIn(min = 40.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
