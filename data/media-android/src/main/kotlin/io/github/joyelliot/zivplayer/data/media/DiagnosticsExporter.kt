@@ -57,7 +57,9 @@ fun PlaybackDiagnostics.toDiagnosticJson(sampledAtEpochMs: Long, exportedAtEpoch
         "audioVideoSyncSeconds" to audioVideoSyncSeconds, "colorPrimaries" to colorPrimaries,
         "transferFunction" to transferFunction, "pixelFormat" to pixelFormat,
         "videoBitrate" to videoBitrate, "audioBitrate" to audioBitrate,
-        "engineVersion" to engineVersion, "ffmpegVersion" to ffmpegVersion,
+        "engineVersion" to engineVersion,
+        "videoOutput" to videoOutput, "audioOutput" to audioOutput,
+        "hardwareInterop" to hardwareInterop, "audioOffloaded" to audioOffloaded,
     )
     return fields.entries.joinToString(",\n", "{\n", "\n}\n") { (key, value) ->
         "  ${key.jsonQuoted()}: " + when (value) {

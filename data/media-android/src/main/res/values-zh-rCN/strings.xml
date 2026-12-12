@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="data_choose_folder">请选择可访问的媒体文件夹</string>
+    <string name="data_no_persistable_grant">文件提供者未提供持久读取授权</string>
+    <string name="data_grant_save_failed">未能保存文件夹访问授权</string>
+    <string name="data_default_folder_name">媒体文件夹</string>
+    <string name="data_access_lost">文件夹访问授权已失效</string>
+    <string name="data_scan_timeout">文件提供者响应超时，原索引保留；请稍后重新扫描</string>
+    <string name="data_scan_cancelled">扫描已取消，已发现的媒体保留</string>
+    <string name="data_scan_access_lost">文件夹访问授权已失效，请重新添加文件夹</string>
+    <string name="data_scan_limit_reached">文件夹规模超过单次扫描上限，请选择较小的子文件夹；原索引保留</string>
+    <string name="data_scan_failed">提供者未能完成扫描，请检查文件夹后重试；原索引保留</string>
+    <string name="data_untitled_media">未命名媒体</string>
+    <string name="data_resource_cleanup_failed">无法清理上次中断的导入文件，请重试</string>
+</resources>

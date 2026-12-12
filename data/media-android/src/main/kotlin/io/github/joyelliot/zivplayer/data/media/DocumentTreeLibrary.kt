@@ -28,7 +28,8 @@ import java.io.IOException
 data class LibraryScanProgress(val folderId: String, val mediaFound: Int, val directoriesVisited: Int)
 
 class DocumentTreeLibrary(context: Context, private val repositories: MediaRepositories) {
-    private val resolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
     private val library = repositories.library
     private val scanGate = Mutex()
     private val providerQueries = BoundedBlockingIo("ZivLibraryProvider")
@@ -37,22 +38,22 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
         repositories.documentOperations.withLock {
             withContext(NonCancellable) {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && DocumentsContract.isTreeUri(uri)) {
-                    "请选择可访问的媒体文件夹"
+                    appContext.getString(R.string.data_choose_folder)
                 }
                 val existing = resolver.hasPersistedDocumentRead(uri)
                 if (!existing) {
                     val offered = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    require(resultFlags and offered == offered) { "文件提供者未提供持久读取授权" }
+                    require(resultFlags and offered == offered) { appContext.getString(R.string.data_no_persistable_grant) }
                     resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                check(resolver.hasPersistedDocumentRead(uri)) { "未能保存文件夹访问授权" }
+                check(resolver.hasPersistedDocumentRead(uri)) { appContext.getString(R.string.data_grant_save_failed) }
                 try {
                     val root = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
                     val name = withTimeout(QUERY_TIMEOUT_MS) { providerQueries.run { _ ->
                         resolver.query(root, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
                             null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                     } }
-                        ?.takeIf { it.isNotBlank() }?.take(512) ?: "媒体文件夹"
+                        ?.takeIf { it.isNotBlank() }?.take(512) ?: appContext.getString(R.string.data_default_folder_name)
                     library.add(uri.toString(), name)
                 } catch (failure: Exception) {
                     if (!existing) runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -115,7 +116,7 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
             var complete = false
             try {
                 val tree = Uri.parse(folder.sourceUri.value)
-                if (!resolver.hasPersistedDocumentRead(tree)) throw SecurityException("文件夹访问授权已失效")
+                if (!resolver.hasPersistedDocumentRead(tree)) throw SecurityException(appContext.getString(R.string.data_access_lost))
                 val pending = ArrayDeque<Pair<String, String>>()
                 val visited = HashSet<String>()
                 pending.add(DocumentsContract.getTreeDocumentId(tree) to "")
@@ -148,21 +149,21 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
                 complete = true
             } catch (_: TimeoutCancellationException) {
                 status = LibraryFolderStatus.FAILED
-                message = "文件提供者响应超时，原索引保留；请稍后重新扫描"
+                message = appContext.getString(R.string.data_scan_timeout)
             } catch (cancelled: CancellationException) {
                 withContext(NonCancellable) {
-                    library.finishScan(id, token, entries, false, LibraryFolderStatus.INTERRUPTED, "扫描已取消，已发现的媒体保留")
+                    library.finishScan(id, token, entries, false, LibraryFolderStatus.INTERRUPTED, appContext.getString(R.string.data_scan_cancelled))
                 }
                 throw cancelled
             } catch (_: SecurityException) {
                 status = LibraryFolderStatus.ACCESS_LOST
-                message = "文件夹访问授权已失效，请重新添加文件夹"
+                message = appContext.getString(R.string.data_scan_access_lost)
             } catch (_: ScanLimitReached) {
                 status = LibraryFolderStatus.FAILED
-                message = "文件夹规模超过单次扫描上限，请选择较小的子文件夹；原索引保留"
+                message = appContext.getString(R.string.data_scan_limit_reached)
             } catch (_: Exception) {
                 status = LibraryFolderStatus.FAILED
-                message = "提供者未能完成扫描，请检查文件夹后重试；原索引保留"
+                message = appContext.getString(R.string.data_scan_failed)
             }
             withContext(NonCancellable) { library.finishScan(id, token, entries, complete, status, message) }
         }
@@ -182,7 +183,7 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
                         if (items.size >= limit) throw ScanLimitReached()
                         val id = cursor.getString(0) ?: throw IOException("Missing document identity")
                         if (id.length > 4096) throw ScanLimitReached()
-                        val name = cursor.getString(1)?.takeIf { it.isNotBlank() }?.take(512) ?: "未命名媒体"
+                        val name = cursor.getString(1)?.takeIf { it.isNotBlank() }?.take(512) ?: appContext.getString(R.string.data_untitled_media)
                         items.add(DocumentNode(id, name, cursor.getString(2),
                             if (cursor.isNull(3)) null else cursor.getLong(3).takeIf { it >= 0 },
                             if (cursor.isNull(4)) null else cursor.getLong(4).takeIf { it >= 0 }))

@@ -190,7 +190,7 @@ class ManagedPlaybackResources internal constructor(
             directory(kind).listFiles()?.forEach { entry ->
                 if (entry.name.startsWith(".import-") ||
                     (entry.name.matches(Regex("[a-f0-9]{64}\\.[a-z0-9]+")) && entry.canonicalPath !in livePaths)) {
-                    check(entry.delete()) { "无法清理上次中断的导入文件，请重试" }
+                    check(entry.delete()) { app.getString(R.string.data_resource_cleanup_failed) }
                 }
             }
         }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="data_choose_folder">Choose an accessible media folder.</string>
+    <string name="data_no_persistable_grant">The document provider did not grant persistent read access.</string>
+    <string name="data_grant_save_failed">Could not save folder access permission.</string>
+    <string name="data_default_folder_name">Media folder</string>
+    <string name="data_access_lost">Folder access permission expired.</string>
+    <string name="data_scan_timeout">Document provider timed out; original index preserved. Please rescan later.</string>
+    <string name="data_scan_cancelled">Scan cancelled; previously discovered items are kept.</string>
+    <string name="data_scan_access_lost">Folder access permission expired. Please add the folder again.</string>
+    <string name="data_scan_limit_reached">Folder exceeds the single-scan limit. Choose a smaller subfolder; original index preserved.</string>
+    <string name="data_scan_failed">Document provider could not finish scanning; original index preserved.</string>
+    <string name="data_untitled_media">Untitled media</string>
+    <string name="data_resource_cleanup_failed">Could not clean up an interrupted import file. Please retry.</string>
+</resources>
