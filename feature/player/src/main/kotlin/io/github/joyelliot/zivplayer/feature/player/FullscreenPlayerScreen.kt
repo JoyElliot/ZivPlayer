@@ -78,6 +78,12 @@ fun FullscreenPlayerScreen(
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     seekStepSeconds: Int = 5,
     audioContent: (@Composable () -> Unit)? = null,
+    audioBoostPercent: Int = 0,
+    onAudioBoostChange: ((Int) -> Unit)? = null,
+    videoTransform: VideoTransformState = VideoTransformState(),
+    onVideoTransformChange: ((VideoTransformState) -> Unit)? = null,
+    onScreenshot: (() -> Unit)? = null,
+    seekPreviewThumbnail: (@Composable (Long) -> Unit)? = null,
 ) {
     var controlsVisible by remember(state.playbackIdentity) { mutableStateOf(true) }
     var menuPage by remember(state.playbackIdentity) { mutableStateOf<PlayerQuickPage?>(null) }
@@ -93,8 +99,45 @@ fun FullscreenPlayerScreen(
     var doubleTapDelta by remember(state.playbackIdentity) { mutableStateOf<Long?>(null) }
     var doubleTapRevision by remember(state.playbackIdentity) { mutableIntStateOf(0) }
     var showBuffering by remember { mutableStateOf(false) }
+    var pinchActive by remember { mutableStateOf(false) }
+    var sleepTimer by remember { mutableStateOf(SleepTimerState()) }
+    var abLoop by remember(state.playbackIdentity) { mutableStateOf(AbLoopState()) }
+    var lastAbLoopSeekAtMs by remember(state.playbackIdentity) { mutableLongStateOf(0L) }
+    val currentPlayPause by rememberUpdatedState(onPlayPause)
+    val currentPlayWhenReady by rememberUpdatedState(state.playWhenReady)
     val finishPreview by rememberUpdatedState(onSeekPreviewFinished)
     DisposableEffect(state.playbackIdentity) { onDispose { finishPreview() } }
+    LaunchedEffect(sleepTimer.preset) {
+        val minutes = sleepTimer.preset.minutes
+        if (minutes != null) {
+            var remaining = minutes * 60
+            sleepTimer = SleepTimerState(sleepTimer.preset, remaining)
+            while (remaining > 0) {
+                delay(1_000)
+                remaining--
+                sleepTimer = sleepTimer.copy(remainingSeconds = remaining)
+            }
+            if (currentPlayWhenReady) currentPlayPause()
+            sleepTimer = SleepTimerState()
+        } else if (sleepTimer.preset == SleepTimerPreset.OFF) {
+            sleepTimer = SleepTimerState()
+        }
+    }
+    LaunchedEffect(state.playbackStatus, sleepTimer.preset) {
+        if (sleepTimer.preset == SleepTimerPreset.END_OF_TRACK && state.playbackStatus == PlayerPlaybackStatus.ENDED) {
+            if (currentPlayWhenReady) currentPlayPause()
+            sleepTimer = SleepTimerState()
+        }
+    }
+    LaunchedEffect(state.positionMs, state.playWhenReady, abLoop) {
+        if (state.playWhenReady && abLoop.shouldLoopBack(state.positionMs)) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastAbLoopSeekAtMs >= 450L) {
+                lastAbLoopSeekAtMs = now
+                abLoop.pointAMs?.let(onSeekTo)
+            }
+        }
+    }
     LaunchedEffect(state.playbackStatus, gestureActive, sliderPosition != null) {
         showBuffering = false
         if (state.playbackStatus in listOf(PlayerPlaybackStatus.LOADING, PlayerPlaybackStatus.BUFFERING) &&
@@ -174,6 +217,10 @@ fun FullscreenPlayerScreen(
                 onLevelPreview = { left, value -> levelPreview = value?.let { left to it } },
                 onDoubleTapSeek = { doubleTapDelta = it; doubleTapRevision++; interactionRevision++ },
                 seekStepSeconds = seekStepSeconds,
+                onPinchZoom = onVideoTransformChange?.let { update ->
+                    { factor, dx, dy -> update(videoTransform.applyPinch(factor, dx, dy)) }
+                },
+                onPinchActive = { pinchActive = it },
                 modifier = Modifier.matchParentSize())
             AnimatedVisibility(
                 controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
@@ -203,6 +250,9 @@ fun FullscreenPlayerScreen(
                         ZivPlaybackText(state.title ?: stringResource(R.string.player_title),
                             Modifier.weight(1f).padding(start = 8.dp, end = 12.dp), title = true, compact = true, maxLines = 1)
                         if (!compact) {
+                            if (state.hasVideo && onScreenshot != null) {
+                                ZivPlaybackIconButton(ZivPlaybackIcon.CAMERA, stringResource(R.string.player_screenshot), { reveal(); onScreenshot() }, enabled = state.canRenderVideo)
+                            }
                             ZivPlaybackIconButton(ZivPlaybackIcon.AUDIO, stringResource(R.string.player_audio_tracks), { openMenu(PlayerQuickPage.AUDIO) })
                             ZivPlaybackIconButton(ZivPlaybackIcon.SUBTITLES, stringResource(R.string.player_subtitles), { openMenu(PlayerQuickPage.SUBTITLE) })
                         }
@@ -229,6 +279,68 @@ fun FullscreenPlayerScreen(
                         val position = if (sliderPosition != null && duration != null) (fraction * duration).toLong() else state.positionMs
                         val elapsed = formatPlaybackTime(position)
                         val total = duration?.let(::formatPlaybackTime) ?: stringResource(R.string.player_time_unknown)
+                        val showQuickPills = (sliderPosition == null && (abLoop.hasPointA || !videoTransform.isDefault || sleepTimer.active ||
+                            shouldShowIntroSkip(state.hasVideo, state.positionMs, duration)))
+                        if (sliderPosition != null && duration != null && state.hasVideo && seekPreviewThumbnail != null) {
+                            Column(
+                                Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 10.dp)
+                                    .clip(ZivShapes.Medium)
+                                    .background(Color(0xE0121620))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), ZivShapes.Medium)
+                                    .padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(Modifier.size(width = 156.dp, height = 88.dp).clip(ZivShapes.Small)) {
+                                    seekPreviewThumbnail(position)
+                                }
+                                ZivPlaybackText("$elapsed / $total", compact = true, maxLines = 1)
+                            }
+                        } else if (showQuickPills) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (abLoop.hasPointA) {
+                                    val abText = if (abLoop.isActive) {
+                                        stringResource(R.string.player_ab_active, formatPlaybackTime(abLoop.pointAMs!!), formatPlaybackTime(abLoop.pointBMs!!))
+                                    } else {
+                                        stringResource(R.string.player_ab_waiting_b, formatPlaybackTime(abLoop.pointAMs!!))
+                                    }
+                                    ZivPlaybackTextButton(abText, {
+                                        reveal()
+                                        abLoop = abLoop.markNextPoint(state.positionMs)
+                                    })
+                                }
+                                if (sleepTimer.active) {
+                                    val timerText = if (sleepTimer.preset == SleepTimerPreset.END_OF_TRACK) {
+                                        stringResource(R.string.player_sleep_end_of_track)
+                                    } else {
+                                        formatSleepTimerRemaining(sleepTimer.remainingSeconds)
+                                    }
+                                    ZivPlaybackTextButton(timerText, { openMenu(PlayerQuickPage.TIMER) })
+                                }
+                                if (!videoTransform.isDefault && onVideoTransformChange != null) {
+                                    ZivPlaybackTextButton(
+                                        "${stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom))} · ${stringResource(R.string.player_transform_reset)}",
+                                        { reveal(); onVideoTransformChange(VideoTransformState()) },
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (shouldShowIntroSkip(state.hasVideo, state.positionMs, duration) && state.canSeek) {
+                                    ZivPlaybackTextButton(stringResource(R.string.player_skip_intro), {
+                                        reveal()
+                                        val target = (state.positionMs + DEFAULT_INTRO_SKIP_MS).coerceAtMost(duration ?: Long.MAX_VALUE)
+                                        onSeekTo(target)
+                                    })
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             ZivPlaybackText(elapsed, Modifier.widthIn(min = 42.dp), compact = true, maxLines = 1)
                             key(state.playbackIdentity) {
@@ -390,6 +502,7 @@ fun FullscreenPlayerScreen(
 
                 val activeHint = when {
                     levelPreview != null -> null
+                    pinchActive -> false to stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom))
                     speedPreview != null -> true to stringResource(R.string.player_hold_speed, formatPlaybackSpeed(checkNotNull(speedPreview)))
                     seekPreview != null -> false to stringResource(
                         R.string.player_seek_preview,
@@ -415,19 +528,37 @@ fun FullscreenPlayerScreen(
                     exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
                 ) {
                     lastHint?.let { (isSpeed, text) ->
-                        Row(
+                        val activeGestureSeekMs = seekPreview
+                        Column(
                             Modifier
-                                .clip(ZivShapes.Capsule)
+                                .clip(if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) ZivShapes.Medium else ZivShapes.Capsule)
                                 .background(Color(0xD8121620))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
-                                .padding(horizontal = 20.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.14f),
+                                    if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) ZivShapes.Medium else ZivShapes.Capsule,
+                                )
+                                .padding(
+                                    horizontal = if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) 8.dp else 20.dp,
+                                    vertical = if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) 8.dp else 11.dp,
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (isSpeed) {
-                                ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
+                            if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) {
+                                Box(Modifier.size(width = 156.dp, height = 88.dp).clip(ZivShapes.Small)) {
+                                    seekPreviewThumbnail(activeGestureSeekMs)
+                                }
                             }
-                            ZivPlaybackText(text, maxLines = 1)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (isSpeed) {
+                                    ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
+                                }
+                                ZivPlaybackText(text, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -551,6 +682,27 @@ fun FullscreenPlayerScreen(
                         subtitleDelayMs = subtitleDelayMs,
                         onAudioDelayChange = onAudioDelayChange,
                         onSubtitleDelayChange = onSubtitleDelayChange,
+                        audioBoostPercent = audioBoostPercent,
+                        onAudioBoostChange = onAudioBoostChange,
+                        videoTransform = videoTransform,
+                        onVideoTransformChange = onVideoTransformChange,
+                        sleepTimer = sleepTimer,
+                        onSleepTimerSelect = { preset ->
+                            sleepTimer = when (preset) {
+                                SleepTimerPreset.OFF -> SleepTimerState()
+                                SleepTimerPreset.END_OF_TRACK -> SleepTimerState(preset, 0)
+                                else -> SleepTimerState(preset, (preset.minutes ?: 0) * 60)
+                            }
+                        },
+                        abLoop = abLoop,
+                        onAbLoopAction = { abLoop = abLoop.markNextPoint(state.positionMs) },
+                        onSkipIntro = state.durationMs?.takeIf { it > 0L }?.let { total ->
+                            {
+                                val target = (state.positionMs + DEFAULT_INTRO_SKIP_MS).coerceAtMost(total)
+                                onSeekTo(target)
+                            }
+                        },
+                        onScreenshot = onScreenshot,
                     )
                 }
             }

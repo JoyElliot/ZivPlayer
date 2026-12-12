@@ -80,4 +80,25 @@
     <string name="player_history_clear_confirm">Remove all playback history records and release their unused document grants?</string>
     <string name="player_history_view_all">View all history (%1$d)</string>
     <string name="player_cancel">Cancel</string>
+    <string name="player_audio_boost">Volume boost</string>
+    <string name="player_aspect_ratio">Aspect ratio</string>
+    <string name="player_aspect_original">Original</string>
+    <string name="player_video_transform">Picture transform</string>
+    <string name="player_rotate_video">Rotate 90°</string>
+    <string name="player_flip_horizontal">Flip H</string>
+    <string name="player_flip_vertical">Flip V</string>
+    <string name="player_transform_reset">Reset</string>
+    <string name="player_zoom_indicator">Zoom %1$s</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_minutes">%1$d min</string>
+    <string name="player_sleep_end_of_track">End of track</string>
+    <string name="player_ab_loop">A-B loop</string>
+    <string name="player_ab_set_a">Set A</string>
+    <string name="player_ab_set_b">Set B</string>
+    <string name="player_ab_clear">Clear A-B</string>
+    <string name="player_ab_active">A %1$s ⇄ B %2$s</string>
+    <string name="player_ab_waiting_b">A %1$s · Tap to set B</string>
+    <string name="player_skip_intro">Skip intro +90s</string>
+    <string name="player_screenshot">Screenshot</string>
 </resources>

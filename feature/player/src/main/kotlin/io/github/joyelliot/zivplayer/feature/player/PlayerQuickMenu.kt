@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.*
 
 data class PlayerQuickOption(val id: String, val label: String, val selected: Boolean)
-enum class PlayerQuickPage { MAIN, SPEED, AUDIO, SUBTITLE, VIDEO }
+enum class PlayerQuickPage { MAIN, SPEED, AUDIO, SUBTITLE, VIDEO, TIMER }
 
 @Composable
 fun PlayerQuickMenu(
@@ -57,6 +57,16 @@ fun PlayerQuickMenu(
     subtitleDelayMs: Int = 0,
     onAudioDelayChange: ((Int) -> Unit)? = null,
     onSubtitleDelayChange: ((Int) -> Unit)? = null,
+    audioBoostPercent: Int = 0,
+    onAudioBoostChange: ((Int) -> Unit)? = null,
+    videoTransform: VideoTransformState = VideoTransformState(),
+    onVideoTransformChange: ((VideoTransformState) -> Unit)? = null,
+    sleepTimer: SleepTimerState = SleepTimerState(),
+    onSleepTimerSelect: ((SleepTimerPreset) -> Unit)? = null,
+    abLoop: AbLoopState = AbLoopState(),
+    onAbLoopAction: (() -> Unit)? = null,
+    onSkipIntro: (() -> Unit)? = null,
+    onScreenshot: (() -> Unit)? = null,
 ) {
     var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
     val title = stringResource(when (page) {
@@ -65,6 +75,7 @@ fun PlayerQuickMenu(
         PlayerQuickPage.AUDIO -> R.string.player_audio_tracks
         PlayerQuickPage.SUBTITLE -> R.string.player_subtitles
         PlayerQuickPage.VIDEO -> R.string.player_video_fit
+        PlayerQuickPage.TIMER -> R.string.player_sleep_timer
     })
     PlayerSidePanel(
         title,
@@ -123,7 +134,7 @@ fun PlayerQuickMenu(
                                 label = stringResource(R.string.player_video_fit),
                                 subtitle = activeFit,
                                 modifier = Modifier.weight(1f),
-                                enabled = videoOptions.isNotEmpty(),
+                                enabled = videoOptions.isNotEmpty() || (state.hasVideo && onVideoTransformChange != null),
                             ) { page = PlayerQuickPage.VIDEO }
                             QuickTile(
                                 icon = ZivPlaybackIcon.REPEAT,
@@ -144,6 +155,45 @@ fun PlayerQuickMenu(
                                 modifier = Modifier.weight(1f),
                                 enabled = onQueue != null,
                             ) { onQueue?.invoke() }
+                        }
+                        if (onSleepTimerSelect != null || onAbLoopAction != null || (onScreenshot != null && state.hasVideo)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (onSleepTimerSelect != null) {
+                                    val timerSubtitle = when {
+                                        sleepTimer.preset == SleepTimerPreset.END_OF_TRACK -> stringResource(R.string.player_sleep_end_of_track)
+                                        sleepTimer.active -> formatSleepTimerRemaining(sleepTimer.remainingSeconds)
+                                        else -> stringResource(R.string.player_sleep_off)
+                                    }
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.TIMER,
+                                        label = stringResource(R.string.player_sleep_timer),
+                                        subtitle = timerSubtitle,
+                                        modifier = Modifier.weight(1f),
+                                    ) { page = PlayerQuickPage.TIMER }
+                                }
+                                if (onAbLoopAction != null) {
+                                    val abSubtitle = when {
+                                        abLoop.isActive -> "${formatPlaybackTime(abLoop.pointAMs!!)}-${formatPlaybackTime(abLoop.pointBMs!!)}"
+                                        abLoop.hasPointA -> "A ${formatPlaybackTime(abLoop.pointAMs!!)}"
+                                        else -> stringResource(R.string.player_ab_set_a)
+                                    }
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.LOOP_AB,
+                                        label = stringResource(R.string.player_ab_loop),
+                                        subtitle = abSubtitle,
+                                        modifier = Modifier.weight(1f),
+                                        enabled = state.canSeek && (state.durationMs ?: 0L) > 0L,
+                                    ) { onAbLoopAction() }
+                                }
+                                if (onScreenshot != null && state.hasVideo) {
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.CAMERA,
+                                        label = stringResource(R.string.player_screenshot),
+                                        modifier = Modifier.weight(1f),
+                                        enabled = state.canRenderVideo,
+                                    ) { onDismiss(); onScreenshot() }
+                                }
+                            }
                         }
                         if (onShuffleModeChange != null) {
                             Box(
@@ -184,6 +234,39 @@ fun PlayerQuickMenu(
                                 description = stringResource(R.string.player_volume),
                                 onCancel = { volume = state.volume },
                             )
+                            if (onAudioBoostChange != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    ZivPlaybackText(stringResource(R.string.player_audio_boost), Modifier.weight(1f), compact = true)
+                                    ZivPlaybackText(
+                                        if (audioBoostPercent > 0) "+$audioBoostPercent%" else "0%",
+                                        secondary = audioBoostPercent == 0,
+                                        compact = true,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(0, 50, 100, 150, 200).forEach { level ->
+                                        val selectedBoost = audioBoostPercent == level
+                                        val pillInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
+                                                .zivPressScale(pillInteraction, pressedScale = 0.93f)
+                                                .clip(ZivShapes.Capsule)
+                                                .background(if (selectedBoost) Color(0x3852B9FF) else Color.White.copy(alpha = 0.08f))
+                                                .then(if (selectedBoost) Modifier.border(1.dp, Color(0x8852B9FF), ZivShapes.Capsule) else Modifier)
+                                                .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
+                                                    onAudioBoostChange(level)
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            ZivPlaybackText(if (level == 0) "0%" else "+$level%", compact = true, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         Column(
@@ -193,6 +276,13 @@ fun PlayerQuickMenu(
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
                         ) {
+                            if (onSkipIntro != null && state.hasVideo && state.canSeek) {
+                                ActionRow(
+                                    icon = ZivPlaybackIcon.SKIP_INTRO,
+                                    label = stringResource(R.string.player_skip_intro),
+                                    enabled = (state.durationMs ?: 0L) > 0L,
+                                ) { onDismiss(); onSkipIntro() }
+                            }
                             onPictureInPicture?.let { action ->
                                 ActionRow(
                                     icon = ZivPlaybackIcon.PIP,
@@ -307,7 +397,114 @@ fun PlayerQuickMenu(
                             }
                         }
                     }
-                    PlayerQuickPage.VIDEO -> videoOptions.forEach { option -> ChoiceRow(option.label, option.selected) { onVideoOptionSelected(option.id) } }
+                    PlayerQuickPage.VIDEO -> {
+                        videoOptions.forEach { option -> ChoiceRow(option.label, option.selected) { onVideoOptionSelected(option.id) } }
+                        if (onVideoTransformChange != null) {
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(ZivShapes.Medium)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ZivPlaybackText(stringResource(R.string.player_aspect_ratio))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        VideoAspectOverride.ORIGINAL to stringResource(R.string.player_aspect_original),
+                                        VideoAspectOverride.RATIO_16_9 to "16:9",
+                                        VideoAspectOverride.RATIO_4_3 to "4:3",
+                                        VideoAspectOverride.RATIO_21_9 to "21:9",
+                                    ).forEach { (aspect, label) ->
+                                        val active = videoTransform.aspectOverride == aspect
+                                        val pillInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .height(40.dp)
+                                                .zivPressScale(pillInteraction, pressedScale = 0.94f)
+                                                .clip(ZivShapes.Small)
+                                                .background(if (active) Color(0x3652B9FF) else Color.White.copy(alpha = 0.08f))
+                                                .then(if (active) Modifier.border(1.dp, Color(0x8852B9FF), ZivShapes.Small) else Modifier)
+                                                .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
+                                                    onVideoTransformChange(videoTransform.copy(aspectOverride = aspect))
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            ZivPlaybackText(label, compact = true, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(ZivShapes.Medium)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    ZivPlaybackText(stringResource(R.string.player_video_transform), Modifier.weight(1f))
+                                    ZivPlaybackText(
+                                        stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom)),
+                                        secondary = videoTransform.isDefault,
+                                        compact = true,
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.ROTATE_CW,
+                                        label = stringResource(R.string.player_rotate_video),
+                                        subtitle = "${videoTransform.rotationDegrees.toInt()}°",
+                                        modifier = Modifier.weight(1f),
+                                    ) { onVideoTransformChange(videoTransform.rotateClockwise()) }
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.FLIP_H,
+                                        label = stringResource(R.string.player_flip_horizontal),
+                                        subtitle = if (videoTransform.flipHorizontal) "ON" else null,
+                                        modifier = Modifier.weight(1f),
+                                    ) { onVideoTransformChange(videoTransform.toggleFlipHorizontal()) }
+                                    QuickTile(
+                                        icon = ZivPlaybackIcon.FLIP_V,
+                                        label = stringResource(R.string.player_flip_vertical),
+                                        subtitle = if (videoTransform.flipVertical) "ON" else null,
+                                        modifier = Modifier.weight(1f),
+                                    ) { onVideoTransformChange(videoTransform.toggleFlipVertical()) }
+                                }
+                                if (!videoTransform.isDefault) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp)
+                                            .clip(ZivShapes.Capsule)
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .clickable(role = Role.Button) { onVideoTransformChange(VideoTransformState()) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ZivPlaybackText(stringResource(R.string.player_transform_reset), compact = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PlayerQuickPage.TIMER -> {
+                        if (onSleepTimerSelect != null) {
+                            SleepTimerPreset.entries.forEach { preset ->
+                                val label = when (preset) {
+                                    SleepTimerPreset.OFF -> stringResource(R.string.player_sleep_off)
+                                    SleepTimerPreset.END_OF_TRACK -> stringResource(R.string.player_sleep_end_of_track)
+                                    else -> stringResource(R.string.player_sleep_minutes, preset.minutes ?: 0)
+                                }
+                                ChoiceRow(label, sleepTimer.preset == preset) {
+                                    onSleepTimerSelect(preset)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

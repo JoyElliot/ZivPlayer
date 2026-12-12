@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class GestureStart { TAP, SEEK, LEVEL, HOLD, CANCEL }
+private enum class GestureStart { TAP, SEEK, LEVEL, HOLD, PINCH, CANCEL }
 
 /** The video owns one recognizer. Controls are siblings above this layer and win hit testing. */
 @Composable
@@ -42,6 +42,8 @@ internal fun PlayerVideoGestures(
     onLevelPreview: (Boolean, Float?) -> Unit = { _, _ -> },
     onDoubleTapSeek: (Long) -> Unit = {},
     seekStepSeconds: Int = 5,
+    onPinchZoom: ((Float, Float, Float) -> Unit)? = null,
+    onPinchActive: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val current by rememberUpdatedState(state)
@@ -60,6 +62,8 @@ internal fun PlayerVideoGestures(
     val setVolume by rememberUpdatedState(onVolumeChange)
     val previewLevel by rememberUpdatedState(onLevelPreview)
     val doubleTapFeedback by rememberUpdatedState(onDoubleTapSeek)
+    val pinchZoom by rememberUpdatedState(onPinchZoom)
+    val pinchActive by rememberUpdatedState(onPinchActive)
     val scope = rememberCoroutineScope()
     val configuration = LocalViewConfiguration.current
     val description = stringResource(R.string.player_video_area)
@@ -86,8 +90,11 @@ internal fun PlayerVideoGestures(
                     var result: GestureStart? = null
                     while (result == null) {
                         val event = awaitPointerEvent()
+                        val pressedChanges = event.changes.filter { it.pressed }
                         val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
+                        if (pressedChanges.size >= 2 && pinchZoom != null && current.hasVideo) {
+                            result = GestureStart.PINCH
+                        } else if (change == null || change.isConsumed || pressedChanges.size > 1) {
                             result = GestureStart.CANCEL
                         } else {
                             latest = change
@@ -122,6 +129,37 @@ internal fun PlayerVideoGestures(
                             lastTapPosition = latest.position
                             singleTapJob?.cancel()
                             singleTapJob = scope.launch { delay(configuration.doubleTapTimeoutMillis); toggle() }
+                        }
+                    }
+                    GestureStart.PINCH -> {
+                        singleTapJob?.cancel()
+                        lastTapTime = Long.MIN_VALUE
+                        val handler = pinchZoom ?: return@awaitEachGesture
+                        gestureActive(true)
+                        pinchActive(true)
+                        var prevSpan: Float? = null
+                        var prevCenter: Offset? = null
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activePointers = event.changes.filter { it.pressed }
+                            if (activePointers.size < 2) break
+                            val p0 = activePointers[0]
+                            val p1 = activePointers[1]
+                            if (p0.isConsumed || p1.isConsumed) break
+                            val span = (p0.position - p1.position).getDistance()
+                            val center = (p0.position + p1.position) * 0.5f
+                            val lastSpan = prevSpan
+                            val lastCenter = prevCenter
+                            if (lastSpan != null && lastSpan > 12f && lastCenter != null && span > 12f) {
+                                val zoomFactor = (span / lastSpan).coerceIn(0.85f, 1.18f)
+                                val dx = (center.x - lastCenter.x) / size.width.coerceAtLeast(1)
+                                val dy = (center.y - lastCenter.y) / size.height.coerceAtLeast(1)
+                                handler(zoomFactor, dx, dy)
+                            }
+                            p0.consume()
+                            p1.consume()
+                            prevSpan = span
+                            prevCenter = center
                         }
                     }
                     GestureStart.SEEK, GestureStart.LEVEL, GestureStart.HOLD -> {
@@ -179,6 +217,7 @@ internal fun PlayerVideoGestures(
                 previewSeek(null)
                 previewSpeed(null)
                 previewLevel(false, null)
+                pinchActive(false)
                 gestureActive(false)
             }
         }

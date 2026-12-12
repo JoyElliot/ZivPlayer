@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, GRID, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, SHUFFLE, INFO, VOLUME, BRIGHTNESS, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, SHARE, FAVORITE, HIDE, SELECT_ALL, CHEVRON_RIGHT }
+enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, GRID, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, SHUFFLE, INFO, VOLUME, BRIGHTNESS, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, SHARE, FAVORITE, HIDE, SELECT_ALL, TIMER, LOOP_AB, CAMERA, SKIP_INTRO, ROTATE_CW, FLIP_H, FLIP_V, CHEVRON_RIGHT }
 
 /** Small source-owned icons keep playback controls independent of a second UI toolkit. */
 @Composable
@@ -255,6 +255,51 @@ fun ZivPlaybackGlyph(icon: ZivPlaybackIcon, modifier: Modifier = Modifier.size(2
                 drawRoundRect(ink, Offset(4f * unit, 4f * unit), Size(16f * unit, 16f * unit), CornerRadius(3.5f * unit), style = roundStroke)
                 line(8.2f, 12.2f, 10.8f, 14.8f)
                 line(10.8f, 14.8f, 16f, 9.2f)
+            }
+            ZivPlaybackIcon.TIMER -> {
+                drawCircle(ink, 7.6f * unit, Offset(12f * unit, 13f * unit), style = roundStroke)
+                line(9.5f, 3.2f, 14.5f, 3.2f)
+                line(12f, 13f, 12f, 8.8f)
+                line(12f, 13f, 15.2f, 14.8f)
+            }
+            ZivPlaybackIcon.LOOP_AB -> {
+                line(5f, 8.5f, 18.5f, 8.5f); line(15.5f, 5.5f, 18.5f, 8.5f); line(18.5f, 8.5f, 15.5f, 11.5f)
+                line(19f, 15.5f, 5.5f, 15.5f); line(8.5f, 12.5f, 5.5f, 15.5f); line(5.5f, 15.5f, 8.5f, 18.5f)
+            }
+            ZivPlaybackIcon.CAMERA -> {
+                drawRoundRect(ink, Offset(3.5f * unit, 6.8f * unit), Size(17f * unit, 12.4f * unit), CornerRadius(3.2f * unit), style = roundStroke)
+                line(8.2f, 6.8f, 9.5f, 4.6f); line(9.5f, 4.6f, 14.5f, 4.6f); line(14.5f, 4.6f, 15.8f, 6.8f)
+                drawCircle(ink, 3.2f * unit, Offset(12f * unit, 13f * unit), style = roundStroke)
+            }
+            ZivPlaybackIcon.SKIP_INTRO -> {
+                play(4.5f, 12f)
+                play(12.2f, 19.7f)
+            }
+            ZivPlaybackIcon.ROTATE_CW -> {
+                drawArc(ink, -60f, 290f, false, Offset(4.5f * unit, 4.5f * unit), Size(15f * unit, 15f * unit), style = roundStroke)
+                line(16.2f, 4.2f, 19.5f, 7.6f); line(19.5f, 7.6f, 15.4f, 8.8f)
+            }
+            ZivPlaybackIcon.FLIP_H -> {
+                line(12f, 4f, 12f, 20f)
+                val leftTri = Path().apply {
+                    moveTo(9f * unit, 7f * unit); lineTo(4.2f * unit, 12f * unit); lineTo(9f * unit, 17f * unit); close()
+                }
+                val rightTri = Path().apply {
+                    moveTo(15f * unit, 7f * unit); lineTo(19.8f * unit, 12f * unit); lineTo(15f * unit, 17f * unit); close()
+                }
+                drawPath(leftTri, ink, style = Fill)
+                drawPath(rightTri, ink, style = roundStroke)
+            }
+            ZivPlaybackIcon.FLIP_V -> {
+                line(4f, 12f, 20f, 12f)
+                val topTri = Path().apply {
+                    moveTo(7f * unit, 9f * unit); lineTo(12f * unit, 4.2f * unit); lineTo(17f * unit, 9f * unit); close()
+                }
+                val bottomTri = Path().apply {
+                    moveTo(7f * unit, 15f * unit); lineTo(12f * unit, 19.8f * unit); lineTo(17f * unit, 15f * unit); close()
+                }
+                drawPath(topTri, ink, style = Fill)
+                drawPath(bottomTri, ink, style = roundStroke)
             }
             ZivPlaybackIcon.CHEVRON_RIGHT -> {
                 line(9f, 6.5f, 15f, 12f); line(15f, 12f, 9f, 17.5f)

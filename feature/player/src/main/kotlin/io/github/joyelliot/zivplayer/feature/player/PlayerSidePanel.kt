@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -58,11 +59,12 @@ internal fun PlayerSidePanel(
                     .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
             )
             val width = (maxWidth * if (maxWidth > 600.dp) 0.46f else 0.92f).coerceAtMost(420.dp)
+            val maxSlidePx = with(LocalDensity.current) { 40.dp.roundToPx() }
             val panelMotion = if (visibilityScope != null) {
                 with(visibilityScope) {
                     Modifier.animateEnterExit(
-                        enter = slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 440f)) { it / 3 },
-                        exit = slideOutHorizontally(tween(140)) { it / 3 },
+                        enter = slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 440f)) { minOf(it / 8, maxSlidePx) },
+                        exit = slideOutHorizontally(tween(140)) { minOf(it / 8, maxSlidePx) },
                     )
                 }
             } else {
