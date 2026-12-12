@@ -8,12 +8,14 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.*
@@ -128,6 +130,52 @@ class NavigationStyleContinuityTest {
         compose.runOnIdle { scale.floatValue = 1f; offset.floatValue = 0f; canvasRotation.floatValue = 0f }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(initial, anchor) }
+    }
+
+    @Test fun draggingLiquidGlassNavigationBarFollowsFingerAndSelectsTargetTab() {
+        var selected by mutableIntStateOf(0)
+        compose.setContent {
+            ZivTheme {
+                ZivHomeScaffold(ZivNavigationStyle.LIQUID_GLASS, bottomBar = {
+                    ZivNavigationBar(
+                        items = listOf(
+                            ZivNavigationItem("Video", ZivPlaybackIcon.PLAY, "test_video"),
+                            ZivNavigationItem("Audio", ZivPlaybackIcon.AUDIO, "test_audio"),
+                            ZivNavigationItem("Queue", ZivPlaybackIcon.LIST, "test_queue"),
+                            ZivNavigationItem("Settings", ZivPlaybackIcon.SETTINGS, "test_settings"),
+                        ),
+                        selectedIndex = selected,
+                        onSelect = { selected = it },
+                    )
+                }) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+        compose.waitForIdle()
+        val initialCenterX = compose.onNodeWithTag("navigation_indicator").fetchSemanticsNode().boundsInRoot.center.x
+        var midDragCenterX = initialCenterX
+        compose.onNodeWithTag("app_bottom_navigation").performTouchInput {
+            val y = centerY
+            val startX = width * 0.125f
+            val endX = width * 0.625f
+            down(Offset(startX, y))
+            val steps = 16
+            for (step in 1..steps) {
+                advanceEventTime(16)
+                moveTo(Offset(startX + (endX - startX) * (step / steps.toFloat()), y))
+            }
+            advanceEventTime(32)
+        }
+        compose.waitForIdle()
+        midDragCenterX = compose.onNodeWithTag("navigation_indicator").fetchSemanticsNode().boundsInRoot.center.x
+        assertTrue(
+            "Liquid glass indicator should track finger across tabs during drag (start=$initialCenterX, mid=$midDragCenterX)",
+            midDragCenterX > initialCenterX + 80f,
+        )
+        compose.onNodeWithTag("app_bottom_navigation").performTouchInput { up() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(2, selected) }
     }
 
     private fun findTexture(view: View): TextureView? {

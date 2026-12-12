@@ -77,10 +77,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
@@ -164,7 +166,7 @@ internal fun LiquidGlassNavigationBar(
     items: List<ZivNavigationItem>,
     selectedIndex: Int,
     onItemClick: (Int) -> Unit,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     isBlurActive: Boolean,
     modifier: Modifier = Modifier,
     motion: LiquidNavigationMotion? = null,
@@ -267,6 +269,12 @@ internal fun LiquidGlassNavigationBar(
         onItemClickUpdated(index)
     }
 
+    fun settleDraggedTab(index: Int) {
+        currentIndex = index
+        dampedDrag.settleToValue(index.toFloat())
+        onItemClickUpdated(index)
+    }
+
     val interactiveHighlight = remember(animationScope, isLtr) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -291,15 +299,16 @@ internal fun LiquidGlassNavigationBar(
         touchSlopPx,
         longPressMoveMs,
     ) {
+        var offsetReturnJob: Job? = null
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val downX = down.position.x
             interactiveHighlight.press(down.position)
             var didDrag = false
             var engaged = false // 已进入「玻璃跟手」态（长按或拖动）
-            var totalDx = 0f
+            var dragOffsetAccum = 0f
             var completed = false
-            var offsetSnapJob: kotlinx.coroutines.Job? = null
+            var offsetSnapJob: Job? = null
             val longPressJob = animationScope.launch {
                 delay(longPressMoveMs)
                 if (!didDrag && tabWidthPx > 0f) {
@@ -317,27 +326,26 @@ internal fun LiquidGlassNavigationBar(
                     if (change.changedToUpIgnoreConsumed()) {
                         completed = true
                         longPressJob.cancel()
-                        val settleIndex = if (didDrag || engaged) {
-                            dampedDrag.targetValue.roundToInt().coerceIn(0, tabsCount - 1)
+                        offsetSnapJob?.cancel()
+                        if (didDrag || engaged) {
+                            val settleIndex = dampedDrag.targetValue.roundToInt().coerceIn(0, tabsCount - 1)
+                            settleDraggedTab(settleIndex)
                         } else {
                             // 单击不提前挪动胶囊，由 selectTab 走完整的滑移和缩放。
-                            tabIndexUnderFinger(downX)
+                            selectTab(tabIndexUnderFinger(downX))
                         }
-                        // 跟手态先松手，再让 animateToValue 完整走一遍 press→滑→release
-                        if (engaged || didDrag) {
-                            dampedDrag.release()
-                        }
-                        selectTab(settleIndex)
-                        animationScope.launch {
+                        offsetReturnJob?.cancel()
+                        offsetReturnJob = animationScope.launch {
                             offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
                         }
                         break
                     }
                     val dragAmount = change.positionChange()
-                    totalDx += dragAmount.x
-                    if (!didDrag && abs(totalDx) >= touchSlopPx) {
+                    if (!didDrag && (engaged || abs(change.position.x - downX) >= touchSlopPx)) {
                         didDrag = true
                         longPressJob.cancel()
+                        offsetReturnJob?.cancel()
+                        dragOffsetAccum = offsetAnimation.value
                         if (!engaged) {
                             engaged = true
                             dampedDrag.press()
@@ -345,9 +353,11 @@ internal fun LiquidGlassNavigationBar(
                     }
                     if (didDrag && tabWidthPx > 0f) {
                         dampedDrag.updateValue(tabValueUnderFinger(change.position.x))
+                        dragOffsetAccum += dragAmount.x
+                        val targetOffset = dragOffsetAccum
                         offsetSnapJob?.cancel()
-                        offsetSnapJob = animationScope.launch {
-                            offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
+                        offsetSnapJob = animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            offsetAnimation.snapTo(targetOffset)
                         }
                         change.consume()
                     }
@@ -361,7 +371,8 @@ internal fun LiquidGlassNavigationBar(
                     // Restarting this detector must settle to that authoritative destination.
                     currentIndex = externalSelection
                     dampedDrag.animateToValue(currentIndex.toFloat())
-                    animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
+                    offsetReturnJob?.cancel()
+                    offsetReturnJob = animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
                 }
             }
         }

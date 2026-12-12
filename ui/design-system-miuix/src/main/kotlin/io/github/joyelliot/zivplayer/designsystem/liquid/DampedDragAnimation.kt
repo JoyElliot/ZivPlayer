@@ -9,17 +9,17 @@ package io.github.joyelliot.zivplayer.designsystem.liquid
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -32,7 +32,11 @@ internal class DampedDragAnimation(
     val pressedScale: Float,
 ) {
 
-    private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
+    private val valueSpring = FloatSpringSpec(
+        dampingRatio = 1f,
+        stiffness = 1000f,
+        visibilityThreshold = visibilityThreshold,
+    )
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
     private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
@@ -48,11 +52,14 @@ internal class DampedDragAnimation(
 
     private var pressJob: Job? = null
     private var releaseJob: Job? = null
-    private var valueJob: Job? = null
+    private var dragTrackJob: Job? = null
+    private var velocityDecayJob: Job? = null
+    private var trackingLoopActive = false
+    private var trackingTarget: Float = initialValue.coerceIn(valueRange)
     private var liveVelocity by mutableFloatStateOf(0f)
 
     val value: Float get() = valueAnimation.value
-    val targetValue: Float get() = valueAnimation.targetValue
+    val targetValue: Float get() = trackingTarget
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
@@ -72,9 +79,9 @@ internal class DampedDragAnimation(
         releaseJob?.cancel()
         releaseJob = animationScope.launch {
             withFrameMillis { }
-            if (value != targetValue) {
-                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }.first { abs(it - valueAnimation.targetValue) < threshold }
+            val threshold = ((valueRange.endInclusive - valueRange.start) * 0.025f).coerceAtLeast(visibilityThreshold)
+            while (abs(valueAnimation.value - trackingTarget) >= threshold) {
+                withFrameNanos { }
             }
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
@@ -82,18 +89,69 @@ internal class DampedDragAnimation(
         }
     }
 
+    /**
+     * Continuously tracks pointer movement with a single frame-driven critically damped spring.
+     * Updating [trackingTarget] in-place avoids cancelling and restarting `Animatable.animateTo`
+     * on every high-rate touch event, which would otherwise reset frame timing and stall motion.
+     */
     fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
-        valueJob?.cancel()
-        valueJob = animationScope.launch {
-            val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
-            valueAnimation.animateTo(targetValue, valueAnimationSpec) {
-                liveVelocity = valueAnimation.velocity / span
+        trackingTarget = value.coerceIn(valueRange)
+        if (trackingLoopActive) return
+        trackingLoopActive = true
+        velocityDecayJob?.cancel()
+        dragTrackJob = animationScope.launch {
+            try {
+                mutatorMutex.mutate {
+                    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
+                    var currentValue = valueAnimation.value
+                    var currentVelocity = velocity * span
+                    var lastFrameNanos = -1L
+                    while (true) {
+                        val frameNanos = withFrameNanos { it }
+                        val target = trackingTarget
+                        val dtNanos = if (lastFrameNanos < 0L) {
+                            INITIAL_DRAG_STEP_NANOS
+                        } else {
+                            (frameNanos - lastFrameNanos).coerceIn(MIN_FRAME_STEP_NANOS, MAX_FRAME_STEP_NANOS)
+                        }
+                        lastFrameNanos = frameNanos
+                        val nextValue = valueSpring.getValueFromNanos(dtNanos, currentValue, target, currentVelocity)
+                        val nextVelocity = valueSpring.getVelocityFromNanos(dtNanos, currentValue, target, currentVelocity)
+                        currentValue = nextValue.coerceIn(valueRange)
+                        currentVelocity = nextVelocity
+                        valueAnimation.snapTo(currentValue)
+                        liveVelocity = currentVelocity / span
+                        val settled = abs(currentValue - target) <= visibilityThreshold &&
+                            abs(currentVelocity) <= visibilityThreshold * 10f
+                        if (settled && trackingTarget == target) {
+                            if (currentValue != target) {
+                                valueAnimation.snapTo(target)
+                            }
+                            break
+                        }
+                    }
+                    val tailVelocity = liveVelocity
+                    liveVelocity = 0f
+                    if (abs(tailVelocity) > 0.01f) {
+                        velocityDecayJob = animationScope.launch {
+                            velocityAnimation.snapTo(tailVelocity)
+                            velocityAnimation.animateTo(0f, velocityAnimationSpec)
+                        }
+                    }
+                }
+            } finally {
+                trackingLoopActive = false
             }
-            velocityAnimation.snapTo(liveVelocity)
-            liveVelocity = 0f
-            velocityAnimation.animateTo(0f, velocityAnimationSpec)
         }
+    }
+
+    /**
+     * Smoothly settles the already-pressed glass pill onto the target tab after a drag or long press,
+     * preserving continuous spring velocity without re-triggering a full tap tween.
+     */
+    fun settleToValue(value: Float) {
+        updateValue(value)
+        release()
     }
 
     /**
@@ -101,11 +159,14 @@ internal class DampedDragAnimation(
      * 时长随 |Δvalue| 略增，避免底栏玻璃跨多 Tab 时与页面滚动一样显得过快。
      */
     fun animateToValue(value: Float) {
-        valueJob?.cancel()
+        val targetValue = value.coerceIn(valueRange)
+        trackingTarget = targetValue
+        dragTrackJob?.cancel()
+        trackingLoopActive = false
+        velocityDecayJob?.cancel()
         animationScope.launch {
             mutatorMutex.mutate {
                 press()
-                val targetValue = value.coerceIn(valueRange)
                 val distance = abs(targetValue - valueAnimation.value).coerceAtLeast(0.25f)
                 // 保留参考项目的距离档位：1 格 300 · 2 格 400 · 3+ 格 500。
                 val durationMs = when {
@@ -120,14 +181,21 @@ internal class DampedDragAnimation(
                     )
                 }
                 if (velocity != 0f) {
+                    val startVelocity = velocity
+                    liveVelocity = 0f
                     launch {
-                        velocityAnimation.snapTo(velocity)
-                        liveVelocity = 0f
+                        velocityAnimation.snapTo(startVelocity)
                         velocityAnimation.animateTo(0f, velocityAnimationSpec)
                     }
                 }
                 release()
             }
         }
+    }
+
+    private companion object {
+        const val INITIAL_DRAG_STEP_NANOS = 8_333_333L
+        const val MIN_FRAME_STEP_NANOS = 1_000_000L
+        const val MAX_FRAME_STEP_NANOS = 50_000_000L
     }
 }
