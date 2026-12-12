@@ -13,4 +13,5 @@
     <string name="data_scan_failed">Document provider could not finish scanning; original index preserved.</string>
     <string name="data_untitled_media">Untitled media</string>
     <string name="data_resource_cleanup_failed">Could not clean up an interrupted import file. Please retry.</string>
+    <string name="data_device_media">Device</string>
 </resources>

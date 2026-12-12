@@ -916,12 +916,28 @@ internal class RuntimeSessionPlayer(
         val item = engine.session.snapshot.value.queue.currentItem ?: return
         pendingDefaultRate = item.id
         clearPendingTrackRestore()
+        var saved = MediaPlaybackPreferences()
         if (preferences.rememberTrackSelection) persistChoice {
             preferencesProvider?.mediaPlaybackPreferencesRepository?.find(item.media.id)?.let {
-                if (setMediaRequestFence.isCurrent(ticket) && (it.audio != null || it.subtitle != null || it.subtitlesDisabled || it.externalSubtitles.isNotEmpty())) {
-                    pendingTrackRestore = PendingTrackRestore(item.id, it, ticket, trackIntentGeneration)
-                }
+                saved = it
             }
+        }
+        val discovered = try {
+            preferencesProvider?.discoverSidecarSubtitles(
+                mediaUri = item.media.source.locator.toUri(),
+                mediaTitle = item.media.metadata.title,
+                preferredLanguage = preferences.options.preferredSubtitleLanguage,
+            ).orEmpty()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w("ZivMedia3Player", "Sidecar subtitle discovery failed.", failure)
+            emptyList()
+        }
+        val autoSidecar = selectAutoSidecar(saved, discovered)
+        val hasSavedPreferences = saved.audio != null || saved.subtitle != null || saved.subtitlesDisabled || saved.externalSubtitles.isNotEmpty()
+        if (setMediaRequestFence.isCurrent(ticket) && (hasSavedPreferences || autoSidecar != null)) {
+            pendingTrackRestore = PendingTrackRestore(item.id, saved, autoSidecar, ticket, trackIntentGeneration)
         }
         scheduleTrackRestore()
     }
@@ -1195,7 +1211,7 @@ internal class RuntimeSessionPlayer(
     }
 
     private fun PendingTrackRestore.isCurrent(): Boolean = pendingTrackRestore === this &&
-        preferences.rememberTrackSelection && intent == trackIntentGeneration && setMediaRequestFence.isCurrent(ticket) &&
+        intent == trackIntentGeneration && setMediaRequestFence.isCurrent(ticket) &&
         engine.session.snapshot.value.queue.currentItem?.id == itemId
 
     private suspend fun awaitInitialTrackRestore(pending: PendingTrackRestore) {
@@ -1275,11 +1291,35 @@ internal class RuntimeSessionPlayer(
                         }
                         if (!pending.isCurrent()) return@persistChoice
                     }
+                    val sidecar = pending.autoSidecar
+                    if (sidecar != null && !pending.autoSidecarAdded && pending.isCurrent()) {
+                        operationGate.withLock {
+                            if (pending.isCurrent() && !pending.autoSidecarAdded) {
+                                val locator = sidecar.uri
+                                try {
+                                    dispatchOrThrow(PlayerCommand.AddSubtitle(SubtitleSource(locator, sidecar.title)))
+                                    subtitleUris += locator
+                                    pending.addedExternalCount++
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Exception) {
+                                    Log.w("ZivMedia3Player", "Auto sidecar subtitle could not be attached.", failure)
+                                } finally {
+                                    pending.autoSidecarAdded = true
+                                }
+                            }
+                        }
+                        if (!pending.isCurrent()) return@persistChoice
+                    }
                     operationGate.withLock {
                         if (!pending.isCurrent()) return@withLock
                         val latest = engine.session.snapshot.value
                         if (PlayerCapability.SELECT_TRACK !in latest.capabilities.available) return@withLock
                         val tracks = latest.tracks.available
+                        if (!preferences.rememberTrackSelection) {
+                            pending.audioRestored = true
+                            pending.subtitleRestored = true
+                        }
                         if (!pending.audioRestored && pending.isCurrent()) {
                             val matchedAudio = pending.saved.audio?.matchTrack(tracks)
                             if (matchedAudio != null) {
@@ -1302,6 +1342,7 @@ internal class RuntimeSessionPlayer(
                                     pending.subtitleRestored = true
                                 } else {
                                     val expectedExternalsPresent = pending.externalIndex >= pending.saved.externalSubtitles.size &&
+                                        pending.autoSidecarAdded &&
                                         tracks.count { it.kind == TrackKind.SUBTITLE && it.isExternal } >= pending.addedExternalCount
                                     if (tracks.isNotEmpty() && expectedExternalsPresent) {
                                         pending.subtitleRestored = true
@@ -1310,7 +1351,7 @@ internal class RuntimeSessionPlayer(
                                 }
                             }
                         }
-                        if (pending.audioRestored && pending.subtitleRestored && pendingTrackRestore === pending) {
+                        if (pending.autoSidecarAdded && pending.audioRestored && pending.subtitleRestored && pendingTrackRestore === pending) {
                             val missing = pending.missingTrackDetected
                             clearPendingTrackRestore()
                             if (missing) {
@@ -1328,11 +1369,17 @@ internal class RuntimeSessionPlayer(
         }
     }
 
-    private class PendingTrackRestore(val itemId: QueueItemId, val saved: MediaPlaybackPreferences,
-        val ticket: SetMediaRequestFence.Ticket, val intent: Long) {
+    private class PendingTrackRestore(
+        val itemId: QueueItemId,
+        val saved: MediaPlaybackPreferences,
+        val autoSidecar: DiscoveredSubtitle?,
+        val ticket: SetMediaRequestFence.Ticket,
+        val intent: Long,
+    ) {
         val completion = CompletableDeferred<Unit>()
         var externalIndex = 0
         var addedExternalCount = 0
+        var autoSidecarAdded = autoSidecar == null
         var audioRestored = saved.audio == null
         var subtitleRestored = saved.subtitle == null && !saved.subtitlesDisabled
         var missingTrackDetected = false
@@ -1694,4 +1741,19 @@ internal class ShuffledPlaylistTimeline(
         else if (repeatMode == Player.REPEAT_MODE_ALL && order.isNotEmpty()) order.last()
         else C.INDEX_UNSET
     }
+}
+
+internal fun selectAutoSidecar(
+    saved: MediaPlaybackPreferences,
+    discovered: List<DiscoveredSubtitle>,
+): DiscoveredSubtitle? {
+    if (discovered.isEmpty()) return null
+    if (saved.subtitlesDisabled) return null
+    val savedSubtitle = saved.subtitle
+    if (savedSubtitle == null) {
+        return if (saved.externalSubtitles.isEmpty()) discovered.first() else null
+    }
+    if (!savedSubtitle.external) return null
+    if (saved.externalSubtitles.any { it.title == savedSubtitle.label }) return null
+    return discovered.firstOrNull { it.title == savedSubtitle.label }
 }

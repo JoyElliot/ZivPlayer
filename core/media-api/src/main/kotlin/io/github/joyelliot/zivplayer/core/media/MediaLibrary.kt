@@ -8,6 +8,10 @@ import io.github.joyelliot.zivplayer.core.model.PlayerPreferences
 import io.github.joyelliot.zivplayer.core.model.TrackKind
 import kotlinx.coroutines.flow.Flow
 
+const val MEDIASTORE_FOLDER_ID: String = "mediastore:device"
+
+enum class MediaStoreAccessState { FULL, PARTIAL, DENIED }
+
 enum class LibraryFolderStatus { NEVER_SCANNED, SCANNING, READY, INTERRUPTED, ACCESS_LOST, FAILED }
 
 data class LibraryFolder(

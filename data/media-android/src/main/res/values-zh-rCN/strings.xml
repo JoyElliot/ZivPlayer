@@ -13,4 +13,5 @@
     <string name="data_scan_failed">提供者未能完成扫描，请检查文件夹后重试；原索引保留</string>
     <string name="data_untitled_media">未命名媒体</string>
     <string name="data_resource_cleanup_failed">无法清理上次中断的导入文件，请重试</string>
+    <string name="data_device_media">本机媒体</string>
 </resources>

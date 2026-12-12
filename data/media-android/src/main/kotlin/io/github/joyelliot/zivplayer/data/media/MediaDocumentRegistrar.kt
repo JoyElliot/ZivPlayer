@@ -2,11 +2,16 @@
 
 package io.github.joyelliot.zivplayer.data.media
 
+import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.UriPermission
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.BaseColumns
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.EpochMilliseconds
@@ -92,10 +97,11 @@ class MediaDocumentRegistrar private constructor(
             context: Context,
             repository: RecentMediaRepository,
             operationMutex: Mutex = Mutex(),
+            hasAllFilesAccess: () -> Boolean = { false },
         ): MediaDocumentRegistrar = MediaDocumentRegistrar(
             coordinator = MediaDocumentRegistrationCoordinator(
                 repository = repository,
-                documentAccess = AndroidDocumentAccess(context.applicationContext.contentResolver),
+                documentAccess = AndroidDocumentAccess(context.applicationContext, hasAllFilesAccess),
                 clock = System::currentTimeMillis,
                 sessionIdFactory = { MediaId("session:${UUID.randomUUID()}") },
             ),
@@ -251,13 +257,20 @@ internal interface DocumentAccess {
 }
 
 private class AndroidDocumentAccess(
-    private val contentResolver: ContentResolver,
+    private val context: Context,
+    private val hasAllFilesAccess: () -> Boolean,
 ) : DocumentAccess {
+    private val contentResolver: ContentResolver = context.contentResolver
+
     override fun persistedReadableSources(sourceUris: List<String>): Set<String> {
         val grants = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
         return sourceUris.filterTo(mutableSetOf()) { source ->
             val uri = Uri.parse(source)
-            grants.any { grantCoversDocument(it, uri) }
+            if (isMediaStoreUri(uri)) {
+                hasMediaStoreReadPermission(uri)
+            } else {
+                grants.any { grantCoversDocument(it, uri) }
+            }
         }
     }
 
@@ -268,6 +281,13 @@ private class AndroidDocumentAccess(
         val uri = Uri.parse(sourceUri)
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
             return PersistedReadGrant.UNAVAILABLE
+        }
+        if (isMediaStoreUri(uri)) {
+            return if (hasMediaStoreReadPermission(uri) && canQueryMediaStoreRow(uri)) {
+                PersistedReadGrant.PREEXISTING
+            } else {
+                PersistedReadGrant.UNAVAILABLE
+            }
         }
         if (hasPersistedReadGrant(uri)) {
             return PersistedReadGrant.PREEXISTING
@@ -290,6 +310,9 @@ private class AndroidDocumentAccess(
 
     override fun releasePersistedReadGrant(sourceUri: String): Boolean {
         val uri = Uri.parse(sourceUri)
+        if (isMediaStoreUri(uri)) {
+            return true
+        }
         val permissions = persistedPermissions(uri).getOrElse { return false }
         if (permissions.none(UriPermission::isReadPermission)) {
             return true
@@ -332,6 +355,29 @@ private class AndroidDocumentAccess(
             metadata = MediaMetadata(title = displayName),
         )
     }
+
+    private fun isMediaStoreUri(uri: Uri): Boolean =
+        uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority == MediaStore.AUTHORITY
+
+    private fun hasMediaStoreReadPermission(uri: Uri): Boolean {
+        if (hasAllFilesAccess()) return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val path = uri.path.orEmpty()
+            if (path.contains("/audio/")) {
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+            } else {
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED)
+            }
+        } else {
+            context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun canQueryMediaStoreRow(uri: Uri): Boolean = runCatching {
+        contentResolver.query(uri, arrayOf(BaseColumns._ID), null, null, null)?.use { it.moveToFirst() } == true
+    }.getOrDefault(false)
 
     private fun hasPersistedReadGrant(uri: Uri): Boolean = runCatching {
         contentResolver.hasPersistedDocumentRead(uri)
