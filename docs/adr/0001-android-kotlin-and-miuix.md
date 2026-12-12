@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-08-30
 - Updated: 2026-09-26; [ADR 0019](0019-feishu-home-and-glass-navigation.md) raises the development app minimum to API 33 and adopts MIUIX blur for home navigation.
+- Updated: 2026-12-12; `compose-miuix-ui` is now pinned to `0.9.4`, `LibraryViewModel`/`SettingsViewModel` live in their feature modules behind explicit `AppContainer` gateways, and playback uses Media3 ExoPlayer + `libass-android` per [ADR 0024](0024-exoplayer-playback.md).
 
 ## Context
 

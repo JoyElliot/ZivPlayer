@@ -1,6 +1,6 @@
 # ADR 0007: MediaSessionService owns playback and render leases
 
-- Status: Accepted
+- Status: Partially superseded by [ADR 0024](0024-exoplayer-playback.md) (playback engine, JNI, and FD boundaries are replaced by Media3 ExoPlayer + `libass-android`; `MediaSessionService` ownership and surface lease contracts remain active)
 - Date: 2026-08-31
 
 ## Context

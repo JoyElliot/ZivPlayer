@@ -1,6 +1,6 @@
 # ADR 0011: Typed per-instance libmpv JNI bridge
 
-- Status: Accepted
+- Status: Superseded by [ADR 0024](0024-exoplayer-playback.md) for the current Android application (retained as historical archive under `-Pzivplayer.includeLegacyLibmpv=true`)
 - Date: 2026-09-05
 
 ## Context

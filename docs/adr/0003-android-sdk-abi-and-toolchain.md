@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-08-30
 - Updated: 2026-09-26; the app and UI modules now require API 33 under [ADR 0019](0019-feishu-home-and-glass-navigation.md). The table below records the initial baseline; native artifacts and toolchain versions are unchanged.
+- Updated: 2026-12-12; current active toolchain is AGP `9.4.1`, Gradle `9.8.2`, Kotlin `2.4.21`, MIUIX `0.9.4`, and Media3 `1.11.1` + `libass-android` `0.5.1` ([ADR 0024](0024-exoplayer-playback.md)). The archived `:platform:libmpv-android` module is excluded from default builds and opted in via `-Pzivplayer.includeLegacyLibmpv=true`.
 
 ## Decision
 

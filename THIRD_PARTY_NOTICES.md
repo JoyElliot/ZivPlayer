@@ -53,10 +53,12 @@ product notices as explicit pending gates.
 | Component | Intended use | Upstream license | Distribution note |
 | --- | --- | --- | --- |
 | AndroidX and Jetpack Compose | Android application and UI runtime | Apache-2.0 | Preserve notices required by resolved artifacts. |
+| AndroidX Media3 ExoPlayer 1.11.1 | Active playback engine, extractors, decoders, session and UI captions | Apache-2.0 | Pinned via `gradle/libs.versions.toml` and verified by `tools/verify-android-artifact.py` across debug, preview and release lockfiles. |
+| libass-android 0.5.1 (`ass-media`, `ass-kt`) | Active ASS/SSA subtitle renderer and native `libass.so`/`libasskt.so` bridge | MIT (wrapper) + embedded libass/font stack | Exact AAR/ELF hashes, SONAME/NEEDED and 19 JNI methods are pinned in `tools/libass-lock.json`; requires its own full source/license/notice inventory before distribution. |
 | AndroidX DataStore 1.3.0 | Persistent player settings, including its native shared-counter helper | Apache-2.0 | The two ABI helper libraries come from the locked `datastore-core-android` AAR and are verified separately from the libmpv execution receipt. |
 | Protocol Buffers runtime relocated by DataStore | Preferences serialization | BSD-3-Clause | Preserve the bundled `datastore-preferences-external-protobuf/LICENSE.txt`. |
 | Okio | DataStore storage dependencies | Apache-2.0 | Exact transitive versions and artifacts remain locked and checksum-verified. |
-| kotlinx.serialization | Serialization runtime used by AndroidX components | Apache-2.0 | Resolved transitive versions are recorded in the lockfiles; the unused catalog alias does not override them. |
+| kotlinx.serialization | Serialization runtime used by AndroidX components | Apache-2.0 | Resolved transitive versions are recorded in the lockfiles. |
 | Kotlin, kotlinx.coroutines and AtomicFU | Language tooling, asynchronous runtime and atomic operations | Apache-2.0 | Compiler tooling is build-time; runtime artifacts remain inventoried. |
 | Kotlin Symbol Processing (KSP) | Build-time Room code generation | Apache-2.0 | Build-time only; pin and verify the Gradle plugin and processor artifacts. |
 | compose-miuix-ui, miuix-blur 0.9.4 | MIUIX-inspired Compose design system and live backdrop blur/highlights | Apache-2.0 | Community project, not an official Xiaomi SDK. APIs are experimental. The Android home shell uses the locked blur artifact; the rounded lens shader is ZivPlayer source. |
