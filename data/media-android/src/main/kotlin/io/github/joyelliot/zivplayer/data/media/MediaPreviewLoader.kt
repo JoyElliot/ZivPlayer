@@ -39,8 +39,9 @@ object MediaPreviewLoader {
     private data class CachedBitmap(val bitmap: Bitmap, val cachedAtMs: Long)
 
     private val decoder = Semaphore(2)
+    private val diskReader = Semaphore(2)
     private val extractorIo = BoundedBlockingIo("ZivPreviewExtractor")
-    private val memory = object : LruCache<MediaPreviewRequest, CachedBitmap>(12 * 1024 * 1024) {
+    private val memory = object : LruCache<MediaPreviewRequest, CachedBitmap>(28 * 1024 * 1024) {
         override fun sizeOf(key: MediaPreviewRequest, value: CachedBitmap) = value.bitmap.allocationByteCount
     }
     private val failures = LruCache<MediaPreviewRequest, Long>(128)
@@ -70,11 +71,16 @@ object MediaPreviewLoader {
             .joinToString("") { "%02x".format(it) }
         val cached = File(directory, "$key.jpg")
 
-        // Fast local disk cache lookup does not contend with slow SAF MediaMetadataRetriever decoding.
-        readCache(cached, request)?.let { hit ->
+        // Fast local disk cache lookup does not contend with slow SAF MediaMetadataRetriever decoding,
+        // while bounding concurrent JPEG decodes so opening a folder never saturates UI/RenderThread.
+        val diskHit = diskReader.withPermit {
+            currentCoroutineContext().ensureActive()
+            peek(request) ?: readCache(cached, request)?.also { it.prepareToDraw() }
+        }
+        if (diskHit != null) {
             val timestamp = if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis()
-            memory.put(request, CachedBitmap(hit, timestamp))
-            return@withContext hit
+            memory.put(request, CachedBitmap(diskHit, timestamp))
+            return@withContext diskHit
         }
 
         decoder.withPermit {
@@ -110,6 +116,7 @@ object MediaPreviewLoader {
             }
             // A completed native decode is still reusable if its row scrolled out of view.
             if (bitmap != null) {
+                bitmap.prepareToDraw()
                 val timestamp = if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis()
                 memory.put(request, CachedBitmap(bitmap, timestamp))
             } else {
@@ -146,7 +153,11 @@ object MediaPreviewLoader {
         if (!file.isFile) return null
         val versioned = (request.modifiedEpochMs ?: 0L) > 0L
         if (!versioned && System.currentTimeMillis() - file.lastModified() >= UNVERSIONED_CACHE_MS) return null
-        return BitmapFactory.decodeFile(file.path)?.also { if (versioned) file.setLastModified(System.currentTimeMillis()) }
+        val options = BitmapFactory.Options().apply {
+            // Opaque JPEG previews have no alpha channel; RGB_565 halves RAM and GPU texture upload bandwidth.
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeFile(file.path, options)?.also { if (versioned) file.setLastModified(System.currentTimeMillis()) }
     }
 
     private fun decodeCover(bytes: ByteArray): Bitmap? {
@@ -159,6 +170,7 @@ object MediaPreviewLoader {
             options.inSampleSize *= 2
         }
         options.inJustDecodeBounds = false
+        options.inPreferredConfig = Bitmap.Config.RGB_565
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         return scaleDown(decoded)
     }

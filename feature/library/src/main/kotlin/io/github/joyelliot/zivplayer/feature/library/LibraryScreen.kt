@@ -8,6 +8,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -304,26 +305,27 @@ fun LibraryScreen(
             !searching &&
             !selectionMode &&
             filter != Filter.HIDDEN
-        AnimatedContent(
-            targetState = navTarget,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = {
-                val forward = targetState.browseMedia && !initialState.browseMedia
-                val backward = !targetState.browseMedia && initialState.browseMedia
-                val enter = when {
-                    forward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 14 }
-                    backward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it / 14 }
-                    else -> fadeIn(tween(140))
-                }
-                val exit = when {
-                    forward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { -it / 16 }
-                    backward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { it / 14 }
-                    else -> fadeOut(tween(90))
-                }
-                (enter togetherWith exit).using(null)
-            },
-            label = "library_content_transition",
-        ) { target ->
+        val navTransition = updateTransition(targetState = navTarget, label = "library_content_transition")
+        val isNavigating = navTransition.currentState != navTransition.targetState
+        CompositionLocalProvider(LocalZivPreviewDecodePaused provides isNavigating) {
+            navTransition.AnimatedContent(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val forward = targetState.browseMedia && !initialState.browseMedia
+                    val backward = !targetState.browseMedia && initialState.browseMedia
+                    val enter = when {
+                        forward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 14 }
+                        backward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it / 14 }
+                        else -> fadeIn(tween(140))
+                    }
+                    val exit = when {
+                        forward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { -it / 16 }
+                        backward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { it / 14 }
+                        else -> fadeOut(tween(90))
+                    }
+                    (enter togetherWith exit).using(null)
+                },
+            ) { target ->
             val isActiveTarget = target == navTarget
             if (isActiveTarget && loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ZivLoadingIndicator() }
@@ -382,7 +384,6 @@ fun LibraryScreen(
                                         searching = false
                                     }
                                 },
-                                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                 enabled = isActiveTarget,
                             ) {
                                 ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_folder_actions, directory.name), {
@@ -463,7 +464,6 @@ fun LibraryScreen(
                             itemsIndexed(gridRows, key = { _, pair -> pair.joinToString("|") { itemKey(it) } }) { rowIdx, pair ->
                                 Row(
                                     Modifier
-                                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 5.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -573,7 +573,6 @@ fun LibraryScreen(
                                             onOpenQueue(window, startIdx)
                                         }
                                     },
-                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                     enabled = isActiveTarget,
                                     selected = isSelected,
                                     onLongClick = {
@@ -606,6 +605,7 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
             }
         }
         AnimatedVisibility(

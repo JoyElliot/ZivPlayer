@@ -130,6 +130,9 @@ class ZivLibraryRowExpansion(
 val LocalZivLibraryRowAnchor = compositionLocalOf<ZivLibraryRowAnchor?> { null }
 val LocalZivLibraryRowExpansion = compositionLocalOf<ZivLibraryRowExpansion?> { null }
 
+/** Pauses cold thumbnail/cover background decodes while a directory transition is animating. */
+val LocalZivPreviewDecodePaused = compositionLocalOf { false }
+
 /** The row and its trailing action have separate touch targets and accessibility actions. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

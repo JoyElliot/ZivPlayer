@@ -524,6 +524,7 @@ fun ZivPlayerApp(
                         if (!open) showQueue = false
                     }
 
+                    val homeDock = coverOpening?.dock
                     HomeNavigationHost(
                         coverOpening = coverOpening,
                         window = window,
@@ -534,17 +535,17 @@ fun ZivPlayerApp(
                         navigationStyle = navigationStyle,
                         homePages = homePages,
                         pageState = pageState,
-                        playerState = playerState,
-                        audioArtwork = audioArtwork,
+                        playerState = homeDock?.state ?: playerState,
+                        audioArtwork = if (homeDock != null) homeDock.artwork else audioArtwork,
                         presentation = presentation,
                         presentationScope = presentationScope,
                         travel = travel,
                         library = library,
                         settings = settings,
                         preferences = preferences,
-                        recentMedia = recentMedia,
+                        recentMedia = homeDock?.history ?: recentMedia,
                         selectionNotice = selectionNotice,
-                        historyUnavailable = historyUnavailable,
+                        historyUnavailable = homeDock?.historyUnavailable ?: historyUnavailable,
                         previewOrigins = previewOrigins,
                         diagnostics = diagnostics,
                         diagnosticsMessage = diagnosticsMessage,

@@ -26,6 +26,7 @@ import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowAnchor
+import io.github.joyelliot.zivplayer.designsystem.LocalZivPreviewDecodePaused
 import io.github.joyelliot.zivplayer.designsystem.ZivInsets
 import io.github.joyelliot.zivplayer.designsystem.ZivSmoothRoundedShape
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
@@ -43,12 +44,15 @@ internal fun RecentMediaUiItem.previewRequest(): MediaPreviewRequest? = sourceUr
 @Composable
 internal fun rememberMediaPreview(request: MediaPreviewRequest?, active: Boolean = true): Bitmap? {
     val context = LocalContext.current.applicationContext
+    val decodePaused = LocalZivPreviewDecodePaused.current
+    val effectiveActive = active && !decodePaused
     var bitmap by remember(request) { mutableStateOf(request?.let(MediaPreviewLoader::peek)) }
-    LaunchedEffect(request, active) {
-        if (request != null && active) {
-            val loaded = MediaPreviewLoader.load(context, request)
-            if (loaded != null) bitmap = loaded
-        }
+    LaunchedEffect(request, effectiveActive) {
+        if (request == null || !effectiveActive) return@LaunchedEffect
+        val versioned = (request.modifiedEpochMs ?: 0L) > 0L
+        if (bitmap != null && versioned) return@LaunchedEffect
+        val loaded = MediaPreviewLoader.load(context, request)
+        if (loaded != null) bitmap = loaded
     }
     return bitmap
 }
@@ -106,11 +110,12 @@ internal fun PreviewImage(
     clip: Boolean = true,
 ) {
     val clipped = if (clip) modifier.clip(PreviewThumbnailShape) else modifier
-    val initiallyPresent = remember { bitmap != null }
-    if (initiallyPresent && bitmap != null) {
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+    val initiallyPresent = remember { imageBitmap != null }
+    if (initiallyPresent && imageBitmap != null) {
         Box(clipped) {
             Image(
-                bitmap.asImageBitmap(),
+                imageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -121,19 +126,19 @@ internal fun PreviewImage(
         return
     }
     val imageAlpha by animateFloatAsState(
-        targetValue = if (bitmap != null) 1f else 0f,
+        targetValue = if (imageBitmap != null) 1f else 0f,
         animationSpec = tween(160),
         label = "preview_crossfade",
     )
     Box(clipped) {
-        if (bitmap == null || imageAlpha < 0.99f) {
+        if (imageBitmap == null || imageAlpha < 0.99f) {
             Canvas(Modifier.matchParentSize().testTag("media_preview_placeholder")) {
                 drawArtworkPlaceholder(audio, size)
             }
         }
-        if (bitmap != null) {
+        if (imageBitmap != null) {
             Image(
-                bitmap.asImageBitmap(),
+                imageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
