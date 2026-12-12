@@ -48,6 +48,7 @@ enum class LibraryMediaKind { VIDEO, AUDIO }
 private enum class Sort { NAME, MODIFIED, SIZE }
 private enum class Menu { HOME, SORT, MANAGE, MEDIA, MEDIA_INFO, FOLDER }
 private const val MAX_LIBRARY_QUEUE_ITEMS = 500
+private enum class HeaderMode { NORMAL, SEARCH, SELECTION }
 private data class LibrarySnapshot(val request: Any, val media: List<LibraryMedia>, val directories: List<LibraryDirectory>)
 private data class LibraryNavTarget(val browseMedia: Boolean, val folderId: String?, val path: String)
 
@@ -202,54 +203,61 @@ fun LibraryScreen(
             filter == Filter.FOLDERS -> R.string.library_title
             else -> filter.label()
         })
+    val headerMode = when {
+        selectionMode && browseMedia -> HeaderMode.SELECTION
+        searching -> HeaderMode.SEARCH
+        else -> HeaderMode.NORMAL
+    }
     ZivLibrarySurface(Modifier.fillMaxSize().windowInsetsPadding(ZivInsets.safeDrawing)) {
         AnimatedContent(
-            targetState = selectionMode && browseMedia,
-            transitionSpec = { (fadeIn(tween(160)) togetherWith fadeOut(tween(110))).using(SizeTransform(clip = false)) },
-            label = "library_header_mode",
-        ) { inSelection ->
-            if (inSelection) {
-                val allSelected = shown.isNotEmpty() && selectedItems.size == shown.size
-                ZivPageHeader(
-                    title = stringResource(R.string.library_selected_count, selectedItems.size),
-                    leading = {
-                        ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_clear_selection), ::exitSelection)
-                    },
-                ) {
-                    ZivLibraryIconButton(
-                        ZivPlaybackIcon.SELECT_ALL,
-                        stringResource(if (allSelected) R.string.library_clear_selection else R.string.library_select_all),
-                        {
-                            selectedKeys = if (allSelected) emptySet() else shown.mapTo(LinkedHashSet()) { itemKey(it) }
-                        },
-                        enabled = shown.isNotEmpty(),
-                    )
-                }
-            } else {
-                ZivPageHeader(pageTitle, leading = if (selectedFolderId != null) ({
-                    ZivLibraryIconButton(ZivPlaybackIcon.BACK, stringResource(R.string.library_back_folders), ::browseBack)
-                }) else null) {
-                    ZivLibraryIconButton(ZivPlaybackIcon.ADD, stringResource(R.string.library_add_folder), onAddFolder)
-                    ZivLibraryIconButton(ZivPlaybackIcon.SORT, stringResource(R.string.library_sort), { menu = Menu.SORT })
-                    ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_item_actions), { menu = Menu.HOME })
-                }
-            }
-        }
-        AnimatedContent(
-            targetState = searching,
+            targetState = headerMode,
             transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.98f) togetherWith fadeOut(tween(120)))
+                (fadeIn(tween(160)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.98f) togetherWith fadeOut(tween(110)))
                     .using(SizeTransform(clip = false))
             },
-            label = "library_search_bar",
-        ) { isSearching ->
-            if (isSearching) {
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
-                    ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
+            label = "library_header_mode",
+        ) { mode ->
+            when (mode) {
+                HeaderMode.SELECTION -> {
+                    val allSelected = shown.isNotEmpty() && selectedItems.size == shown.size
+                    ZivPageHeader(
+                        title = stringResource(R.string.library_selected_count, selectedItems.size),
+                        leading = {
+                            ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_clear_selection), ::exitSelection)
+                        },
+                    ) {
+                        ZivLibraryIconButton(
+                            ZivPlaybackIcon.SELECT_ALL,
+                            stringResource(if (allSelected) R.string.library_clear_selection else R.string.library_select_all),
+                            {
+                                selectedKeys = if (allSelected) emptySet() else shown.mapTo(LinkedHashSet()) { itemKey(it) }
+                            },
+                            enabled = shown.isNotEmpty(),
+                        )
+                    }
                 }
-            } else {
-                ZivSearchEntry(stringResource(R.string.library_search), { searching = true }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                HeaderMode.SEARCH -> {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
+                        ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
+                    }
+                }
+                HeaderMode.NORMAL -> {
+                    ZivPageHeader(pageTitle, leading = if (selectedFolderId != null) ({
+                        ZivLibraryIconButton(ZivPlaybackIcon.BACK, stringResource(R.string.library_back_folders), ::browseBack)
+                    }) else null) {
+                        ZivLibraryIconButton(ZivPlaybackIcon.SEARCH, stringResource(R.string.library_search), { searching = true })
+                        ZivLibraryIconButton(ZivPlaybackIcon.ADD, stringResource(R.string.library_add_folder), onAddFolder)
+                        ZivLibraryIconButton(ZivPlaybackIcon.SORT, stringResource(R.string.library_sort), { menu = Menu.SORT })
+                        ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_item_actions), { menu = Menu.HOME })
+                    }
+                }
             }
         }
         Row(
@@ -257,7 +265,7 @@ fun LibraryScreen(
                 .fillMaxWidth()
                 .selectableGroup()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val availableFilters = Filter.entries.filter {
@@ -335,7 +343,7 @@ fun LibraryScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 16.dp, end = 12.dp, top = 0.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -558,7 +566,7 @@ fun LibraryScreen(
                                         durationText = durationText,
                                         watchProgress = progress?.fraction,
                                         completed = progress?.completed == true,
-                                        modifier = Modifier.size(width = 96.dp, height = 54.dp),
+                                        modifier = Modifier.size(width = 88.dp, height = 50.dp),
                                         selectionMode = selectionMode,
                                         selected = isSelected,
                                         thumbnail = mediaThumbnail?.let { render -> { mod -> render(item, mod) } }
@@ -566,7 +574,7 @@ fun LibraryScreen(
                                     )
                                 })
                                 mediaPreview != null -> ({
-                                    Box(Modifier.size(48.dp)) {
+                                    Box(Modifier.size(44.dp)) {
                                         mediaPreview(item)
                                         if (selectionMode) {
                                             SelectionCheckBadge(isSelected, Modifier.align(Alignment.TopEnd).padding(2.dp))

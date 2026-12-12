@@ -56,15 +56,15 @@ fun ZivPageHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp)
-            .padding(start = if (leading == null) 24.dp else 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .padding(start = if (leading == null) 20.dp else 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
         Text(
             title, Modifier.weight(1f).semantics { heading() },
             color = MiuixTheme.colorScheme.onBackground,
-            fontSize = if (leading == null) 28.sp else 20.sp,
+            fontSize = if (leading == null) 22.sp else 18.sp,
             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         actions()
@@ -94,14 +94,14 @@ fun ZivSearchEntry(label: String, onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 @Composable
-fun ZivLibraryTile(icon: ZivPlaybackIcon, modifier: Modifier = Modifier, cornerRadius: Dp = 14.dp) {
+fun ZivLibraryTile(icon: ZivPlaybackIcon, modifier: Modifier = Modifier, cornerRadius: Dp = 13.dp) {
     val colors = MiuixTheme.colorScheme
     Box(
-        modifier.size(48.dp).clip(ZivSmoothRoundedShape(cornerRadius))
+        modifier.size(44.dp).clip(ZivSmoothRoundedShape(cornerRadius))
             .background(colors.primary.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
     ) {
-        ZivPlaybackGlyph(icon, Modifier.size(24.dp), color = colors.primary)
+        ZivPlaybackGlyph(icon, Modifier.size(22.dp), color = colors.primary)
     }
 }
 

@@ -36,8 +36,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun ZivSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        color = MiuixTheme.colorScheme.onBackground,
-        fontSize = 15.sp,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier,
     )
@@ -173,39 +173,41 @@ fun ZivContinueWatchingCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    Column(
+    val cardShape = ZivSmoothRoundedShape(18.dp)
+    Row(
         modifier
-            .width(196.dp)
+            .width(236.dp)
             .zivPressScale(interaction, pressedScale = 0.97f)
-            .clip(ZivShapes.Card)
+            .clip(cardShape)
             .background(colors.surfaceContainer)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ZivVideoThumbnailFrame(
             durationText = durationText,
             watchProgress = watchProgress,
             completed = completed,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            modifier = Modifier.size(width = 92.dp, height = 52.dp),
             thumbnail = thumbnail,
         )
         Column(
-            Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.weight(1f).padding(end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = title,
                 color = colors.onBackground,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 color = colors.onSurfaceVariantSummary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -234,14 +236,15 @@ fun ZivVideoGridCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val cardShape = ZivSmoothRoundedShape(20.dp)
     Column(
         modifier
             .zivPressScale(interaction, pressedScale = 0.97f, enabled = enabled)
             .semantics { this.selected = selected }
-            .clip(ZivShapes.Card)
+            .clip(cardShape)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
             .then(
-                if (selected) Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.45f), ZivShapes.Card)
+                if (selected) Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.45f), cardShape)
                 else Modifier,
             )
             .combinedClickable(
@@ -252,8 +255,8 @@ fun ZivVideoGridCard(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ZivVideoThumbnailFrame(
             durationText = durationText,

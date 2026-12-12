@@ -27,7 +27,7 @@ import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowAnchor
 import io.github.joyelliot.zivplayer.designsystem.ZivInsets
-import io.github.joyelliot.zivplayer.designsystem.ZivShapes
+import io.github.joyelliot.zivplayer.designsystem.ZivSmoothRoundedShape
 import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 
 internal val LibraryMedia.previewRowKey get() = "${folderId}:${sourceUri.value}"
@@ -83,7 +83,7 @@ internal fun MediaPreview(
         if (request != null) origins?.register(rowKey, snapshot)
         onDispose { if (request != null) origins?.remove(rowKey, snapshot) }
     }
-    val sizedModifier = if (fill) modifier else modifier.size(48.dp)
+    val sizedModifier = if (fill) modifier else modifier.size(44.dp)
     PreviewImage(
         bitmap,
         request?.audio == true,
@@ -95,7 +95,7 @@ private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }
 
 @Composable
 internal fun PreviewImage(bitmap: Bitmap?, audio: Boolean, modifier: Modifier = Modifier) {
-    val shape = ZivShapes.Small
+    val shape = ZivSmoothRoundedShape(13.dp)
     val imageAlpha by animateFloatAsState(
         targetValue = if (bitmap != null) 1f else 0f,
         animationSpec = tween(220),

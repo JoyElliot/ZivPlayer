@@ -89,14 +89,14 @@ fun ZivLibraryChip(label: String, selected: Boolean = false, onClick: () -> Unit
             .clip(ZivShapes.Capsule)
             .background(lerp(colors.onBackground.copy(alpha = 0.055f), colors.primary.copy(alpha = 0.15f), emphasis))
             .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 44.dp)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .heightIn(min = 34.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             color = lerp(colors.onSurfaceVariantSummary, colors.primary, emphasis.coerceIn(0f, 1f)),
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -145,7 +145,7 @@ fun ZivLibraryRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = ZivShapes.Card
+    val shape = ZivSmoothRoundedShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val anchor = if (leading != null) remember { ZivLibraryRowAnchor() } else null
     val expansion = LocalZivLibraryRowExpansion.current?.takeIf { it.source === anchor }
@@ -156,7 +156,7 @@ fun ZivLibraryRow(
     }
     val surface = if (expansion == null) Modifier.clip(shape) else Modifier.graphicsLayer {
         val p = expansion.progress()
-        val start = 24.dp.toPx()
+        val start = 20.dp.toPx()
         fun radius(end: Float) = start + (end - start) * p
         val corners = expansion.corners
         this.shape = ZivWindowCorners(radius(corners.topLeft), radius(corners.topRight),
@@ -169,7 +169,7 @@ fun ZivLibraryRow(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 3.dp)
             .then(gutter)
             .then(if (anchor == null) Modifier else Modifier.onGloballyPositioned { anchor.coordinates = it })
             .then(if (expansion == null) Modifier.zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled) else Modifier)
@@ -201,8 +201,8 @@ fun ZivLibraryRow(
                 val height = expansion.originalHeight + expansion.addedHeight()
                 layout(content.width, height) { content.place(0, (height - content.height) / 2) }
             })
-            .heightIn(min = 72.dp)
-            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 60.dp)
+            .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -213,13 +213,13 @@ fun ZivLibraryRow(
         Column(
             Modifier
                 .weight(1f)
-                .padding(start = 14.dp, end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(start = 12.dp, end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = title,
                 color = if (selected) colors.primary else colors.onBackground,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -366,21 +366,21 @@ fun ZivPlayAllButton(
             .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.04f))
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .heightIn(min = 34.dp)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         ZivPlaybackGlyph(
             ZivPlaybackIcon.PLAY,
-            Modifier.size(16.dp),
+            Modifier.size(14.dp),
             enabled = enabled,
             color = colors.primary,
         )
         Text(
             text = label,
             color = colors.primary.copy(alpha = if (enabled) 1f else 0.4f),
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
         )
     }

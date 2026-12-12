@@ -104,14 +104,14 @@ internal fun ContinueWatchingSection(
     preview: (@Composable (LibraryWatchProgress, Modifier) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         ZivSectionTitle(
             text = stringResource(R.string.library_continue_watching),
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp),
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(items, key = { it.mediaId }) { item ->
                 val positionText = formatMediaDuration(item.positionMs) ?: "0:00"
