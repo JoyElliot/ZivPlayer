@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer.platform.exoplayer
 
+import android.content.Context
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 
 /** 只按已知格式选择解析器，不把未知字幕伪装成 SRT。 */
@@ -15,12 +16,17 @@ internal fun subtitleMimeType(locator: String, title: String?): String {
         "ttml", "xml" -> "application/ttml+xml"
         else -> null
     }
-    return mime(extension) ?: mime(fallback) ?: error("此字幕格式暂不支持，请使用 SRT、ASS、SSA 或 VTT。")
+    return mime(extension) ?: mime(fallback) ?: error("Unsupported subtitle format. Use SRT, ASS, SSA, VTT, or TTML.")
 }
 
-internal fun unsupportedSettings(options: PlaybackOptions): String? {
+internal fun unsupportedSettings(options: PlaybackOptions, context: Context? = null): String? {
     val unsupported = buildList {
-        if (options.shaders.ids.isNotEmpty()) add("视频 shader")
+        if (options.shaders.ids.isNotEmpty()) {
+            add(context?.getString(R.string.exo_unsupported_shader) ?: "video shaders")
+        }
     }
-    return unsupported.takeIf { it.isNotEmpty() }?.joinToString("、", "当前播放器暂不应用：", "。原设置已保留。")
+    if (unsupported.isEmpty()) return null
+    val joined = unsupported.joinToString(", ")
+    return context?.getString(R.string.exo_unsupported_settings, joined)
+        ?: "Not applied by the current player: $joined. Original settings are kept."
 }

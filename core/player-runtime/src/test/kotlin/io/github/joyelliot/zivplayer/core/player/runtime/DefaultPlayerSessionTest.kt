@@ -1244,6 +1244,56 @@ class DefaultPlayerSessionTest {
         close(session)
     }
 
+    @Test
+    fun shuffleVisitsEveryItemOnceAndSupportsPreviousAndRepeatAll() = runTest {
+        val backend = FakeBackend()
+        val session = DefaultPlayerSession(
+            backend = backend,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            shuffleRandom = kotlin.random.Random(42),
+        )
+        runCurrent()
+        val fourItems = listOf(queueItem("a"), queueItem("b"), queueItem("c"), queueItem("d"))
+        dispatch(session, PlayerCommand.SetQueue(fourItems, startIndex = 0))
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(1_000), capabilities = allCapabilities()))
+        runCurrent()
+
+        assertTrue(dispatch(session, PlayerCommand.SetShuffleMode(true)) is CommandResult.Accepted)
+        val order = session.snapshot.value.shuffleOrder
+        assertEquals(4, order.size)
+        assertEquals(0, order.first())
+        assertEquals(setOf(0, 1, 2, 3), order.toSet())
+        assertTrue(session.snapshot.value.shuffleEnabled)
+
+        val visited = mutableListOf(session.snapshot.value.queue.currentIndex!!)
+        repeat(3) {
+            assertTrue(dispatch(session, PlayerCommand.SkipNext) is CommandResult.Accepted)
+            backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(1_000), capabilities = allCapabilities()))
+            runCurrent()
+            visited += session.snapshot.value.queue.currentIndex!!
+        }
+        assertEquals(order, visited)
+        // Repeat OFF: no further next item after visiting all 4.
+        assertFalse(PlayerCapability.SKIP_NEXT in session.snapshot.value.capabilities.available)
+        // Previous steps back through the exact shuffle order.
+        assertTrue(dispatch(session, PlayerCommand.SkipPrevious) is CommandResult.Accepted)
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(1_000), capabilities = allCapabilities()))
+        runCurrent()
+        assertEquals(order[2], session.snapshot.value.queue.currentIndex)
+
+        // Repeat ALL wraps from the last shuffled item back to order.first().
+        assertTrue(dispatch(session, PlayerCommand.SetRepeatMode(RepeatMode.ALL)) is CommandResult.Accepted)
+        assertTrue(dispatch(session, PlayerCommand.SkipNext) is CommandResult.Accepted)
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(1_000), capabilities = allCapabilities()))
+        runCurrent()
+        assertEquals(order[3], session.snapshot.value.queue.currentIndex)
+        assertTrue(dispatch(session, PlayerCommand.SkipNext) is CommandResult.Accepted)
+        backend.emit(BackendEvent.Prepared(backend.loads.last().generation, Milliseconds(1_000), capabilities = allCapabilities()))
+        runCurrent()
+        assertEquals(order[0], session.snapshot.value.queue.currentIndex)
+        close(session)
+    }
+
     private fun TestScope.newSession(
         backend: FakeBackend,
         loadReadinessTimeoutMillis: Long = 15_000L,

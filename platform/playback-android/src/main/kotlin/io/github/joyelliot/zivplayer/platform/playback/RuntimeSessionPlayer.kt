@@ -274,7 +274,7 @@ internal class RuntimeSessionPlayer(
                 }
             } catch (failure: CancellationException) { throw failure
             } catch (failure: Exception) {
-                configurationMessage = "播放设置读取失败：${failure.message}"
+                configurationMessage = context.getString(R.string.playback_settings_read_failed, failure.message.orEmpty())
                 onConfigurationStatus(configurationMessage)
             } finally { configurationReady.complete(Unit) }
         }
@@ -297,6 +297,7 @@ internal class RuntimeSessionPlayer(
             .setPlaybackState(if (awaitingRequestPlay && !snapshot.playWhenReady) Player.STATE_BUFFERING else projection.playbackState)
             .setIsLoading(projection.isLoading)
             .setRepeatMode(snapshot.repeatMode.toMedia3RepeatMode())
+            .setShuffleModeEnabled(snapshot.shuffleEnabled)
             .setPlaybackParameters(
                 PlaybackParameters(snapshot.playbackRate.value / PERMILLE_DIVISOR),
             )
@@ -318,9 +319,21 @@ internal class RuntimeSessionPlayer(
         }
 
         if (snapshot.queue.items.isNotEmpty()) {
+            val currentIndex = checkNotNull(snapshot.queue.currentIndex)
+            val playlistData = snapshot.toMedia3Playlist(retainedMediaItems)
+            if (snapshot.shuffleEnabled && snapshot.shuffleOrder.size == playlistData.size && playlistData.size > 1) {
+                val baseTimeline = State.Builder().setPlaylist(playlistData).build().timeline
+                val currentData = playlistData[currentIndex]
+                builder.setPlaylist(
+                    ShuffledPlaylistTimeline(baseTimeline, snapshot.shuffleOrder),
+                    currentData.tracks,
+                    currentData.mediaMetadata,
+                )
+            } else {
+                builder.setPlaylist(playlistData)
+            }
             builder
-                .setPlaylist(snapshot.toMedia3Playlist(retainedMediaItems))
-                .setCurrentMediaItemIndex(checkNotNull(snapshot.queue.currentIndex))
+                .setCurrentMediaItemIndex(currentIndex)
                 .setContentPositionMs(snapshot.timeline.position.value)
                 .setContentBufferedPositionMs {
                     snapshot.timeline.bufferedPosition?.value ?: snapshot.timeline.position.value
@@ -477,6 +490,10 @@ internal class RuntimeSessionPlayer(
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> = dispatch(
         PlayerCommand.SetRepeatMode(repeatMode.toCoreRepeatMode()),
+    )
+
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> = dispatch(
+        PlayerCommand.SetShuffleMode(shuffleModeEnabled),
     )
 
     override fun handleSetTrackSelectionParameters(parameters: TrackSelectionParameters): ListenableFuture<*> {
@@ -801,7 +818,7 @@ internal class RuntimeSessionPlayer(
     }
 
     /** Called by the core's completion hook; all work continues on the service's application looper. */
-    internal fun advanceAfterCompletion(from: QueueItemId) {
+    internal fun advanceAfterCompletion(from: QueueItemId, suggestedTargetIndex: Int? = null) {
         val sequence = PlaybackRequestSequencer.current()
         val completion = from to sequence
         pendingAutomaticCompletion = completion
@@ -809,7 +826,7 @@ internal class RuntimeSessionPlayer(
             val operation = enqueueQueueOperation {
             val current = engine.session.snapshot.value
             val currentIndex = current.queue.currentIndex
-            val currentTarget = when {
+            val currentTarget = suggestedTargetIndex?.takeIf { it in current.queue.items.indices } ?: when {
                 currentIndex == null -> null
                 current.repeatMode == RepeatMode.ONE -> currentIndex
                 currentIndex < current.queue.items.lastIndex -> currentIndex + 1
@@ -1108,7 +1125,7 @@ internal class RuntimeSessionPlayer(
             configurationMessage = port.configure(preferences.options, PlaybackResourcePaths(paths.fontsDirectory, paths.shaderFiles))
         } catch (failure: CancellationException) { throw failure
         } catch (failure: Exception) {
-            configurationMessage = "部分播放设置未能应用：${failure.message}"
+            configurationMessage = context.getString(R.string.playback_settings_apply_failed, failure.message.orEmpty())
             Log.w("ZivMedia3Player", "Playback settings were not applied.", failure)
         }
         onConfigurationStatus(configurationMessage)
@@ -1181,7 +1198,7 @@ internal class RuntimeSessionPlayer(
     private suspend fun persistChoice(block: suspend () -> Unit): Boolean {
         try { block(); return true } catch (failure: CancellationException) { throw failure
         } catch (failure: Exception) {
-            configurationMessage = "音轨或字幕记忆未能保存/读取：${failure.message}"
+            configurationMessage = context.getString(R.string.playback_choices_persist_failed, failure.message.orEmpty())
             onConfigurationStatus(configurationMessage)
             Log.w("ZivMedia3Player", "Playback choices could not be persisted/restored.", failure)
             return false
@@ -1216,7 +1233,7 @@ internal class RuntimeSessionPlayer(
         if (withTimeoutOrNull(2_000L) { pending.completion.await(); true } != true) {
             if (pendingTrackRestore === pending) {
                 clearPendingTrackRestore()
-                configurationMessage = "保存的部分轨道尚未出现，已使用当前可用轨道。"
+                configurationMessage = context.getString(R.string.playback_saved_tracks_missing)
                 onConfigurationStatus(configurationMessage)
             }
         }
@@ -1313,7 +1330,7 @@ internal class RuntimeSessionPlayer(
                             val missing = pending.missingTrackDetected
                             clearPendingTrackRestore()
                             if (missing) {
-                                configurationMessage = "保存的部分轨道尚未出现，已使用当前可用轨道。"
+                                configurationMessage = context.getString(R.string.playback_saved_tracks_missing)
                                 onConfigurationStatus(configurationMessage)
                             }
                         }
@@ -1576,6 +1593,9 @@ internal fun PlaybackSnapshot.media3CommandPolicy(): Set<Int> {
         if (PlayerCapability.SET_REPEAT in available) {
             add(Player.COMMAND_SET_REPEAT_MODE)
         }
+        if (PlayerCapability.SET_SHUFFLE in available) {
+            add(Player.COMMAND_SET_SHUFFLE_MODE)
+        }
         if (PlayerCapability.SET_RATE in available) {
             add(Player.COMMAND_SET_SPEED_AND_PITCH)
         }
@@ -1647,3 +1667,47 @@ private fun PlayerError.toPlaybackException(): PlaybackException = PlaybackExcep
     null,
     PlaybackException.ERROR_CODE_UNSPECIFIED,
 )
+
+internal class ShuffledPlaylistTimeline(
+    private val delegate: androidx.media3.common.Timeline,
+    private val order: List<Int>,
+) : androidx.media3.common.Timeline() {
+    override fun getWindowCount(): Int = delegate.windowCount
+    override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window =
+        delegate.getWindow(windowIndex, window, defaultPositionProjectionUs)
+    override fun getPeriodCount(): Int = delegate.periodCount
+    override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period =
+        delegate.getPeriod(periodIndex, period, setIds)
+    override fun getIndexOfPeriod(uid: Any): Int = delegate.getIndexOfPeriod(uid)
+    override fun getUidOfPeriod(periodIndex: Int): Any = delegate.getUidOfPeriod(periodIndex)
+
+    override fun getFirstWindowIndex(shuffleModeEnabled: Boolean): Int =
+        if (shuffleModeEnabled && order.isNotEmpty()) order.first() else delegate.getFirstWindowIndex(false)
+
+    override fun getLastWindowIndex(shuffleModeEnabled: Boolean): Int =
+        if (shuffleModeEnabled && order.isNotEmpty()) order.last() else delegate.getLastWindowIndex(false)
+
+    override fun getNextWindowIndex(windowIndex: Int, repeatMode: Int, shuffleModeEnabled: Boolean): Int {
+        if (!shuffleModeEnabled || order.size != windowCount) {
+            return delegate.getNextWindowIndex(windowIndex, repeatMode, false)
+        }
+        if (repeatMode == Player.REPEAT_MODE_ONE) return windowIndex
+        val pos = order.indexOf(windowIndex)
+        if (pos < 0) return C.INDEX_UNSET
+        return if (pos + 1 < order.size) order[pos + 1]
+        else if (repeatMode == Player.REPEAT_MODE_ALL && order.isNotEmpty()) order.first()
+        else C.INDEX_UNSET
+    }
+
+    override fun getPreviousWindowIndex(windowIndex: Int, repeatMode: Int, shuffleModeEnabled: Boolean): Int {
+        if (!shuffleModeEnabled || order.size != windowCount) {
+            return delegate.getPreviousWindowIndex(windowIndex, repeatMode, false)
+        }
+        if (repeatMode == Player.REPEAT_MODE_ONE) return windowIndex
+        val pos = order.indexOf(windowIndex)
+        if (pos < 0) return C.INDEX_UNSET
+        return if (pos - 1 >= 0) order[pos - 1]
+        else if (repeatMode == Player.REPEAT_MODE_ALL && order.isNotEmpty()) order.last()
+        else C.INDEX_UNSET
+    }
+}

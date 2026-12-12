@@ -62,6 +62,7 @@ class DefaultPlayerSession(
     /** A platform owner may prepare per-item resources before advancing the authoritative queue. */
     private val onAutomaticTransition: ((QueueItemId, Int) -> Unit)? = null,
     seekCompletionTimeoutMillis: Long = DEFAULT_BACKEND_OPERATION_TIMEOUT_MILLIS,
+    private val shuffleRandom: kotlin.random.Random = kotlin.random.Random.Default,
 ) : PlayerSession {
     private val validatedEventBufferCapacity = eventBufferCapacity.also {
         require(it > 0) { "Event buffer capacity must be positive." }
@@ -117,6 +118,7 @@ class DefaultPlayerSession(
     private var seekCompletionTimeoutJob: Job? = null
     private val externalSubtitles = mutableMapOf<QueueItemId, MutableList<SubtitleSource>>()
     private val trackChoices = mutableMapOf<QueueItemId, MutableMap<TrackKind, TrackId?>>()
+    private var shuffleOrder: List<Int> = emptyList()
 
     private val backendEventsJob: Job = scope.launchBackendCollector()
     private val actorJob: Job = scope.launchSessionActor()
@@ -242,6 +244,7 @@ class DefaultPlayerSession(
         }
         if (backendResetRequired &&
             command !is PlayerCommand.SetRepeatMode &&
+            command !is PlayerCommand.SetShuffleMode &&
             command != PlayerCommand.ClearQueue
         ) {
             return reject("The playback session must be closed and recreated after this error.")
@@ -256,6 +259,7 @@ class DefaultPlayerSession(
             PlayerCommand.SkipNext -> handleSkip(forward = true)
             PlayerCommand.SkipPrevious -> handleSkip(forward = false)
             is PlayerCommand.SetRepeatMode -> handleSetRepeatMode(command)
+            is PlayerCommand.SetShuffleMode -> handleSetShuffleMode(command)
             is PlayerCommand.SetVolume -> handleSetVolume(command)
             is PlayerCommand.SetPlaybackRate -> handleSetPlaybackRate(command)
             is PlayerCommand.SetMuted -> handleSetMuted(command)
@@ -278,6 +282,7 @@ class DefaultPlayerSession(
 
         externalSubtitles.clear()
         trackChoices.clear()
+        rebuildShuffleOrder(queue, mutableSnapshot.value.shuffleEnabled)
         val previous = mutableSnapshot.value.queue.currentItem?.id
         val error = startLoad(
             queue = queue,
@@ -302,7 +307,8 @@ class DefaultPlayerSession(
         val retained = queue.items.map { it.id }.toSet()
         externalSubtitles.keys.retainAll(retained)
         trackChoices.keys.retainAll(retained)
-        publish(current.copy(queue = queue), StateChangeCause.COMMAND)
+        reconcileShuffleOrderAfterEdit(current.queue, queue, current.shuffleEnabled)
+        publish(current.copy(queue = queue, shuffleOrder = shuffleOrder), StateChangeCause.COMMAND)
         return accepted(changed = true)
     }
 
@@ -520,6 +526,7 @@ class DefaultPlayerSession(
             currentIndex = currentIndex,
             forward = forward,
             repeatMode = current.repeatMode,
+            shuffleEnabled = current.shuffleEnabled,
         ) ?: return reject(if (forward) "There is no next item." else "There is no previous item.")
         capabilityRejectionIfKnown(
             if (forward) PlayerCapability.SKIP_NEXT else PlayerCapability.SKIP_PREVIOUS,
@@ -543,6 +550,16 @@ class DefaultPlayerSession(
             return accepted(changed = false)
         }
         publish(current.copy(repeatMode = command.repeatMode), StateChangeCause.COMMAND)
+        return accepted(changed = true)
+    }
+
+    private suspend fun handleSetShuffleMode(command: PlayerCommand.SetShuffleMode): CommandResult {
+        val current = mutableSnapshot.value
+        if (current.shuffleEnabled == command.enabled) {
+            return accepted(changed = false)
+        }
+        rebuildShuffleOrder(current.queue, command.enabled)
+        publish(current.copy(shuffleEnabled = command.enabled, shuffleOrder = shuffleOrder), StateChangeCause.COMMAND)
         return accepted(changed = true)
     }
 
@@ -647,6 +664,7 @@ class DefaultPlayerSession(
     private suspend fun handleClearQueue(): CommandResult {
         externalSubtitles.clear()
         trackChoices.clear()
+        shuffleOrder = emptyList()
         val current = mutableSnapshot.value
         if (current.queue.items.isEmpty()) {
             return accepted(changed = false)
@@ -687,7 +705,14 @@ class DefaultPlayerSession(
         statusBeforeBuffering = null
         resetSeekState()
         backendCapabilitiesKnown = false
-        publish(PlaybackSnapshot(revision = current.revision), StateChangeCause.COMMAND)
+        publish(
+            PlaybackSnapshot(
+                repeatMode = current.repeatMode,
+                shuffleEnabled = current.shuffleEnabled,
+                revision = current.revision,
+            ),
+            StateChangeCause.COMMAND,
+        )
         return accepted(changed = true)
     }
 
@@ -910,8 +935,13 @@ class DefaultPlayerSession(
         val currentIndex = current.queue.currentIndex ?: return
         val targetIndex = when (current.repeatMode) {
             RepeatMode.ONE -> currentIndex
-            RepeatMode.OFF -> (currentIndex + 1).takeIf { it < current.queue.items.size }
-            RepeatMode.ALL -> (currentIndex + 1) % current.queue.items.size
+            RepeatMode.OFF, RepeatMode.ALL -> navigationTarget(
+                queueSize = current.queue.items.size,
+                currentIndex = currentIndex,
+                forward = true,
+                repeatMode = current.repeatMode,
+                shuffleEnabled = current.shuffleEnabled,
+            )
         }
 
         val delegatedTransition = onAutomaticTransition != null && targetIndex != null &&
@@ -995,6 +1025,7 @@ class DefaultPlayerSession(
             status = PlayerStatus.LOADING,
             playWhenReady = playWhenReady,
             queue = queue,
+            shuffleOrder = shuffleOrder,
             timeline = PlaybackTimeline(position = startPosition),
             tracks = TrackSnapshot.EMPTY,
             capabilities = PlayerCapabilities.NONE,
@@ -1162,14 +1193,15 @@ class DefaultPlayerSession(
             }
             val index = snapshot.queue.currentIndex
             if (!backendResetRequired && index != null && snapshot.queue.items.size > 1) {
-                if (index < snapshot.queue.items.lastIndex || snapshot.repeatMode == RepeatMode.ALL) {
+                if (navigationTarget(snapshot.queue.items.size, index, forward = true, snapshot.repeatMode, snapshot.shuffleEnabled) != null) {
                     add(PlayerCapability.SKIP_NEXT)
                 }
-                if (index > 0 || snapshot.repeatMode == RepeatMode.ALL) {
+                if (navigationTarget(snapshot.queue.items.size, index, forward = false, snapshot.repeatMode, snapshot.shuffleEnabled) != null) {
                     add(PlayerCapability.SKIP_PREVIOUS)
                 }
             }
             add(PlayerCapability.SET_REPEAT)
+            add(PlayerCapability.SET_SHUFFLE)
             if (!backendResetRequired && snapshot.status != PlayerStatus.ERROR && snapshot.status != PlayerStatus.CLOSED) {
                 add(PlayerCapability.SET_VOLUME)
                 add(PlayerCapability.SET_RATE)
@@ -1354,12 +1386,52 @@ class DefaultPlayerSession(
             error = PlayerError(PlayerErrorKind.SESSION_CLOSED, "The player session is closed."),
         )
 
+    private fun rebuildShuffleOrder(queue: PlaybackQueue, enabled: Boolean) {
+        if (!enabled || queue.items.isEmpty()) {
+            shuffleOrder = emptyList()
+            return
+        }
+        val currentIndex = queue.currentIndex ?: 0
+        val others = (queue.items.indices).filter { it != currentIndex }.shuffled(shuffleRandom)
+        shuffleOrder = listOf(currentIndex) + others
+    }
+
+    private fun reconcileShuffleOrderAfterEdit(previous: PlaybackQueue, next: PlaybackQueue, enabled: Boolean) {
+        if (!enabled || next.items.isEmpty()) {
+            shuffleOrder = emptyList()
+            return
+        }
+        val nextIndexById = next.items.mapIndexed { index, item -> item.id to index }.toMap()
+        val preserved = shuffleOrder.mapNotNull { oldIdx ->
+            previous.items.getOrNull(oldIdx)?.id?.let(nextIndexById::get)
+        }.distinct()
+        val preservedSet = preserved.toSet()
+        val added = next.items.indices.filter { it !in preservedSet }.shuffled(shuffleRandom)
+        shuffleOrder = preserved + added
+    }
+
     private fun navigationTarget(
         queueSize: Int,
         currentIndex: Int,
         forward: Boolean,
         repeatMode: RepeatMode,
+        shuffleEnabled: Boolean = false,
     ): Int? {
+        if (queueSize <= 0 || currentIndex !in 0 until queueSize) return null
+        if (shuffleEnabled && shuffleOrder.size == queueSize) {
+            val pos = shuffleOrder.indexOf(currentIndex)
+            if (pos >= 0) {
+                val candidatePos = if (forward) pos + 1 else pos - 1
+                if (candidatePos in shuffleOrder.indices) {
+                    return shuffleOrder[candidatePos]
+                }
+                return if (repeatMode == RepeatMode.ALL && queueSize > 1) {
+                    if (forward) shuffleOrder.first() else shuffleOrder.last()
+                } else {
+                    null
+                }
+            }
+        }
         val candidate = if (forward) currentIndex + 1 else currentIndex - 1
         if (candidate in 0 until queueSize) {
             return candidate
@@ -1453,12 +1525,13 @@ class DefaultPlayerSession(
             PlayerCapability.SKIP_NEXT,
             PlayerCapability.SKIP_PREVIOUS,
             PlayerCapability.SET_REPEAT,
+            PlayerCapability.SET_SHUFFLE,
         )
 
         val INITIAL_CAPABILITIES = PlayerCapabilities.of(
             supported = RUNTIME_CAPABILITIES,
             backendAvailable = RUNTIME_CAPABILITIES,
-            available = setOf(PlayerCapability.SET_REPEAT),
+            available = setOf(PlayerCapability.SET_REPEAT, PlayerCapability.SET_SHUFFLE),
         )
     }
 }

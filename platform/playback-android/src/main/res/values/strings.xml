@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="playback_settings_read_failed">Could not load playback settings: %1$s</string>
+    <string name="playback_settings_apply_failed">Some playback settings could not be applied: %1$s</string>
+    <string name="playback_choices_persist_failed">Could not save or restore track selection: %1$s</string>
+    <string name="playback_saved_tracks_missing">Some saved tracks are unavailable; using currently available tracks.</string>
+</resources>

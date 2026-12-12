@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="exo_media_unplayable">媒体无法播放（错误代码 %1$d）。请检查文件权限或设备的格式支持。</string>
+    <string name="exo_unsupported_shader">视频 shader</string>
+    <string name="exo_unsupported_settings">当前播放器暂不应用：%1$s。原设置已保留。</string>
+</resources>

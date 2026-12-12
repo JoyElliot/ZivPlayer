@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="playback_settings_read_failed">播放设置读取失败：%1$s</string>
+    <string name="playback_settings_apply_failed">部分播放设置未能应用：%1$s</string>
+    <string name="playback_choices_persist_failed">音轨或字幕记忆未能保存/读取：%1$s</string>
+    <string name="playback_saved_tracks_missing">保存的部分轨道尚未出现，已使用当前可用轨道。</string>
+</resources>

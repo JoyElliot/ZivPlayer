@@ -216,7 +216,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         this@ExoPlayerBackend.options = options
         this@ExoPlayerBackend.resourcePaths = resources
         if (rebuild) active?.let { restartCurrent(it) } else active?.let(::applyRuntimeOptions)
-        unsupportedSettings(options)
+        unsupportedSettings(options, context)
     }
 
     override suspend fun readDiagnostics(): PlaybackDiagnostics = onPlayer {
@@ -548,7 +548,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         mutableCaptions.value = PlaybackCaptions()
         // 原异常可能包含 URI；只发布播放器自己的消息和数字错误码。
         emit(BackendEvent.Failure(state.request.generation, PlayerError(PlayerErrorKind.SOURCE_UNAVAILABLE,
-            "媒体无法播放（错误代码 ${error.errorCode}）。请检查文件权限或设备的格式支持。", ErrorRecovery.RETRY)))
+            context.getString(R.string.exo_media_unplayable, error.errorCode), ErrorRecovery.RETRY)))
     }
 
     private fun emit(event: BackendEvent, positionOnly: Boolean = false) {

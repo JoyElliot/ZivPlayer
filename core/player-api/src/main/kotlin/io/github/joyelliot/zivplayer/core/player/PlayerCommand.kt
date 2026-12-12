@@ -42,6 +42,8 @@ sealed interface PlayerCommand {
 
     data class SetRepeatMode(val repeatMode: RepeatMode) : PlayerCommand
 
+    data class SetShuffleMode(val enabled: Boolean) : PlayerCommand
+
     data class SetVolume(val volume: VolumePercent) : PlayerCommand
 
     data class SetPlaybackRate(val playbackRate: PlaybackRatePermille) : PlayerCommand

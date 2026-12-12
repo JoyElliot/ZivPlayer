@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="exo_media_unplayable">Media could not be played (error %1$d). Check file access or device format support.</string>
+    <string name="exo_unsupported_shader">video shaders</string>
+    <string name="exo_unsupported_settings">Not applied by the current player: %1$s. Original settings are kept.</string>
+</resources>
