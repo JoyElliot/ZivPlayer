@@ -83,7 +83,6 @@ fun FullscreenPlayerScreen(
     videoTransform: VideoTransformState = VideoTransformState(),
     onVideoTransformChange: ((VideoTransformState) -> Unit)? = null,
     onScreenshot: (() -> Unit)? = null,
-    seekPreviewThumbnail: (@Composable (Long) -> Unit)? = null,
 ) {
     var controlsVisible by remember(state.playbackIdentity) { mutableStateOf(true) }
     var menuPage by remember(state.playbackIdentity) { mutableStateOf<PlayerQuickPage?>(null) }
@@ -96,7 +95,7 @@ fun FullscreenPlayerScreen(
     var sliderPosition by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
     var interactionRevision by remember { mutableIntStateOf(0) }
     var levelPreview by remember(state.playbackIdentity) { mutableStateOf<Pair<Boolean, Float>?>(null) }
-    var doubleTapDelta by remember(state.playbackIdentity) { mutableStateOf<Long?>(null) }
+    var doubleTapFeedback by remember(state.playbackIdentity) { mutableStateOf<DoubleTapSeekFeedback?>(null) }
     var doubleTapRevision by remember(state.playbackIdentity) { mutableIntStateOf(0) }
     var showBuffering by remember { mutableStateOf(false) }
     var pinchActive by remember { mutableStateOf(false) }
@@ -168,8 +167,13 @@ fun FullscreenPlayerScreen(
     LaunchedEffect(locked, unlockVisible, interactionRevision) {
         if (locked && unlockVisible) { delay(3_000); unlockVisible = false }
     }
-    // 740 ms hold + 110 ms exit fade completes smoothly within 850 ms.
-    LaunchedEffect(state.playbackIdentity, doubleTapRevision) { delay(740); doubleTapDelta = null }
+    // 600 ms hold (covering staggered 3-arrow push-rebound) + 140 ms exit fade completes cleanly within 850 ms.
+    LaunchedEffect(state.playbackIdentity, doubleTapRevision) {
+        if (doubleTapFeedback != null) {
+            delay(600)
+            doubleTapFeedback = null
+        }
+    }
     ZivTheme(appearance = ZivAppearance.DARK, applySystemBars = drawBackground) {
         BoxWithConstraints(modifier.fillMaxSize().then(if (drawBackground) Modifier.background(Color.Black) else Modifier)) {
             val safeInsets = contentInsets.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -215,7 +219,19 @@ fun FullscreenPlayerScreen(
                 onGestureActive = { gestureActive = it; if (!it) interactionRevision++ },
                 brightness = brightness, onBrightnessChange = onBrightnessChange, onVolumeChange = onVolumeChange,
                 onLevelPreview = { left, value -> levelPreview = value?.let { left to it } },
-                onDoubleTapSeek = { doubleTapDelta = it; doubleTapRevision++; interactionRevision++ },
+                onDoubleTapSeek = { delta ->
+                    val forward = delta > 0L
+                    val stepSeconds = (abs(delta) / 1000L).toInt().coerceAtLeast(1)
+                    val previous = doubleTapFeedback
+                    val accumulated = if (previous != null && previous.isForward == forward) {
+                        previous.totalSeconds + stepSeconds
+                    } else {
+                        stepSeconds
+                    }
+                    doubleTapRevision++
+                    doubleTapFeedback = DoubleTapSeekFeedback(forward, accumulated, doubleTapRevision)
+                    interactionRevision++
+                },
                 seekStepSeconds = seekStepSeconds,
                 onPinchZoom = onVideoTransformChange?.let { update ->
                     { factor, dx, dy -> update(videoTransform.applyPinch(factor, dx, dy)) }
@@ -281,24 +297,7 @@ fun FullscreenPlayerScreen(
                         val total = duration?.let(::formatPlaybackTime) ?: stringResource(R.string.player_time_unknown)
                         val showQuickPills = (sliderPosition == null && (abLoop.hasPointA || !videoTransform.isDefault || sleepTimer.active ||
                             shouldShowIntroSkip(state.hasVideo, state.positionMs, duration)))
-                        if (sliderPosition != null && duration != null && state.hasVideo && seekPreviewThumbnail != null) {
-                            Column(
-                                Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(bottom = 10.dp)
-                                    .clip(ZivShapes.Medium)
-                                    .background(Color(0xE0121620))
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), ZivShapes.Medium)
-                                    .padding(6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(Modifier.size(width = 156.dp, height = 88.dp).clip(ZivShapes.Small)) {
-                                    seekPreviewThumbnail(position)
-                                }
-                                ZivPlaybackText("$elapsed / $total", compact = true, maxLines = 1)
-                            }
-                        } else if (showQuickPills) {
+                        if (showQuickPills) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -528,70 +527,27 @@ fun FullscreenPlayerScreen(
                     exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
                 ) {
                     lastHint?.let { (isSpeed, text) ->
-                        val activeGestureSeekMs = seekPreview
-                        Column(
-                            Modifier
-                                .clip(if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) ZivShapes.Medium else ZivShapes.Capsule)
-                                .background(Color(0xD8121620))
-                                .border(
-                                    1.dp,
-                                    Color.White.copy(alpha = 0.14f),
-                                    if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) ZivShapes.Medium else ZivShapes.Capsule,
-                                )
-                                .padding(
-                                    horizontal = if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) 8.dp else 20.dp,
-                                    vertical = if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) 8.dp else 11.dp,
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (activeGestureSeekMs != null && state.hasVideo && seekPreviewThumbnail != null) {
-                                Box(Modifier.size(width = 156.dp, height = 88.dp).clip(ZivShapes.Small)) {
-                                    seekPreviewThumbnail(activeGestureSeekMs)
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (isSpeed) {
-                                    ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
-                                }
-                                ZivPlaybackText(text, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
-                var lastDoubleTap by remember { mutableStateOf<Long?>(null) }
-                if (doubleTapDelta != null) lastDoubleTap = doubleTapDelta
-                val activeDelta = doubleTapDelta ?: lastDoubleTap
-                AnimatedVisibility(
-                    visible = doubleTapDelta != null,
-                    modifier = Modifier
-                        .align(if ((activeDelta ?: 0L) < 0L) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(24.dp),
-                    enter = fadeIn(tween(110)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.88f),
-                    exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.92f),
-                ) {
-                    activeDelta?.let { delta ->
-                        val seconds = (abs(delta) / 1000L).toInt().coerceAtLeast(1)
-                        val feedbackText = if (seconds == 5) {
-                            stringResource(if (delta < 0) R.string.player_rewind_five else R.string.player_forward_five)
-                        } else {
-                            stringResource(if (delta < 0) R.string.player_rewind_seconds else R.string.player_forward_seconds, seconds)
-                        }
-                        Box(
+                        Row(
                             Modifier
                                 .clip(ZivShapes.Capsule)
                                 .background(Color(0xD8121620))
                                 .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
-                                .padding(horizontal = 20.dp, vertical = 13.dp),
+                                .padding(horizontal = 20.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            ZivPlaybackText(feedbackText)
+                            if (isSpeed) {
+                                ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
+                            }
+                            ZivPlaybackText(text, maxLines = 1)
                         }
                     }
                 }
+
+                DoubleTapSeekOverlay(
+                    feedback = doubleTapFeedback,
+                    modifier = Modifier.matchParentSize(),
+                )
             }
             AnimatedVisibility(
                 visible = showBuffering,

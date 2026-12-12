@@ -53,14 +53,23 @@ class FullscreenGestureTest {
         showPlayer()
         video().performTouchInput { doubleClick(Offset(width * 0.15f, height * 0.35f)) }
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText(context.getString(PlayerR.string.player_rewind_five)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(PlayerR.string.player_rewind_five)).assertIsDisplayed()
+        compose.onNodeWithText("5s", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf(95_000L), seeks); assertEquals(0, playPause) }
+        // A rapid third tap on the same side accumulates immediately without waiting for another double-tap.
+        compose.mainClock.advanceTimeBy(180)
+        video().performTouchInput { click(Offset(width * 0.15f, height * 0.35f)) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithContentDescription(context.getString(PlayerR.string.player_rewind_seconds, 10)).assertIsDisplayed()
+        compose.onNodeWithText("10s", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(95_000L, 90_000L), seeks); assertEquals(0, playPause) }
         compose.mainClock.advanceTimeBy(900)
-        compose.onNodeWithText(context.getString(PlayerR.string.player_rewind_five)).assertDoesNotExist()
+        compose.onNodeWithTag("double_tap_seek_overlay").assertDoesNotExist()
         video().performTouchInput { doubleClick(Offset(width * 0.85f, height * 0.35f)) }
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText(context.getString(PlayerR.string.player_forward_five)).assertIsDisplayed()
-        compose.runOnIdle { assertEquals(listOf(95_000L, 105_000L), seeks); assertEquals(0, playPause) }
+        compose.onNodeWithContentDescription(context.getString(PlayerR.string.player_forward_five)).assertIsDisplayed()
+        compose.onNodeWithText("5s", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(95_000L, 90_000L, 105_000L), seeks); assertEquals(0, playPause) }
         compose.onNodeWithText("Gesture video").assertIsDisplayed()
     }
 
@@ -84,10 +93,10 @@ class FullscreenGestureTest {
         video().performTouchInput { click(Offset(width * 0.15f, height * 0.35f)) }
         compose.mainClock.advanceTimeByFrame()
         compose.runOnIdle { assertEquals(listOf(95_000L), seeks); assertEquals(0, playPause) }
-        compose.onNodeWithText(context.getString(PlayerR.string.player_rewind_five)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(PlayerR.string.player_rewind_five)).assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(playbackIdentity = "replacement") }
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText(context.getString(PlayerR.string.player_rewind_five)).assertDoesNotExist()
+        compose.onNodeWithTag("double_tap_seek_overlay").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(400)
         compose.onNodeWithText("Gesture video").assertIsDisplayed()
     }

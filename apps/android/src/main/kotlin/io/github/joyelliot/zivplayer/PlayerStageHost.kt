@@ -371,9 +371,6 @@ internal fun PlayerStageHost(
                 } else {
                     null
                 },
-                seekPreviewThumbnail = playerState.sourceUri?.takeIf { playerState.hasVideo }?.let { uri ->
-                    { previewPosMs -> VideoScrubPreviewFrame(uri, previewPosMs) }
-                },
             )
             AnimatedVisibility(
                 showQueue && showsControls && !presentation.dragging,

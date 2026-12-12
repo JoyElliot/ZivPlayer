@@ -9,90 +9,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.LruCache
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal object VideoScrubPreviewCache {
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val cache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
-    }
-
-    internal fun quantizeBucketMs(positionMs: Long): Long = (positionMs.coerceAtLeast(0L) / 1_000L) * 1_000L
-
-    fun peek(sourceUri: String, positionMs: Long): Bitmap? =
-        cache.get("$sourceUri#${quantizeBucketMs(positionMs)}")
-
-    suspend fun load(context: Context, sourceUri: String, positionMs: Long): Bitmap? {
-        val bucketMs = quantizeBucketMs(positionMs)
-        val key = "$sourceUri#$bucketMs"
-        cache.get(key)?.let { return it }
-        return withContext(decodeDispatcher) {
-            cache.get(key)?.let { return@withContext it }
-            val uri = Uri.parse(sourceUri)
-            if (uri.scheme !in setOf("content", "file", "android.resource")) return@withContext null
-            val bitmap = runCatching {
-                MediaMetadataRetriever().use { retriever ->
-                    retriever.setDataSource(context.applicationContext, uri)
-                    retriever.getScaledFrameAtTime(
-                        bucketMs * 1_000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        320,
-                        180,
-                    )
-                }
-            }.getOrNull()
-            bitmap?.also { cache.put(key, it) }
-        }
-    }
-}
-
-@Composable
-internal fun VideoScrubPreviewFrame(
-    sourceUri: String?,
-    positionMs: Long,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current.applicationContext
-    val bucketMs = VideoScrubPreviewCache.quantizeBucketMs(positionMs)
-    var displayed by remember(sourceUri) { mutableStateOf(sourceUri?.let { VideoScrubPreviewCache.peek(it, bucketMs) }) }
-    LaunchedEffect(sourceUri, bucketMs) {
-        if (sourceUri == null) return@LaunchedEffect
-        val loaded = VideoScrubPreviewCache.load(context, sourceUri, bucketMs)
-        if (loaded != null) displayed = loaded
-    }
-    Box(modifier.fillMaxSize().background(Color(0xFF0E131D))) {
-        displayed?.let { frame ->
-            Image(
-                bitmap = frame.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
 
 internal object VideoFrameScreenshotExporter {
     suspend fun captureAndSave(

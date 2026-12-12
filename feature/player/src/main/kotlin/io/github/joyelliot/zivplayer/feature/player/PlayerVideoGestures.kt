@@ -76,6 +76,9 @@ internal fun PlayerVideoGestures(
         if (!enabled) return@pointerInput
         var lastTapTime = Long.MIN_VALUE
         var lastTapPosition = Offset.Zero
+        var lastSideSeekTime = Long.MIN_VALUE
+        var lastSideSeekDirection = 0
+        var lastSideSeekTargetMs = 0L
         awaitEachGesture {
             var speedToken: Long? = null
             try {
@@ -113,18 +116,43 @@ internal fun PlayerVideoGestures(
                     GestureStart.TAP -> {
                         latest.consume()
                         val interval = latest.uptimeMillis - lastTapTime
-                        if (lastTapTime != Long.MIN_VALUE && interval in configuration.doubleTapMinTimeMillis..configuration.doubleTapTimeoutMillis &&
+                        val sideDelta = doubleTapSeekDelta(origin.x / size.width.coerceAtLeast(1), currentSeekStep)
+                        val sideDirection = when {
+                            sideDelta < 0L -> -1
+                            sideDelta > 0L -> 1
+                            else -> 0
+                        }
+                        val rapidContinuation = lastSideSeekTime != Long.MIN_VALUE &&
+                            (latest.uptimeMillis - lastSideSeekTime) <= 650L &&
+                            sideDirection != 0 &&
+                            sideDirection == lastSideSeekDirection
+                        if (rapidContinuation && current.canSeek && duration != null) {
+                            singleTapJob?.cancel()
+                            lastTapTime = Long.MIN_VALUE
+                            lastSideSeekTime = latest.uptimeMillis
+                            val target = doubleTapSeekPosition(lastSideSeekTargetMs, duration, sideDelta)
+                            lastSideSeekTargetMs = target
+                            seek(target)
+                            doubleTapFeedback(sideDelta)
+                        } else if (lastTapTime != Long.MIN_VALUE && interval in configuration.doubleTapMinTimeMillis..configuration.doubleTapTimeoutMillis &&
                             (latest.position - lastTapPosition).getDistance() < configuration.touchSlop * 6f) {
                             singleTapJob?.cancel()
                             lastTapTime = Long.MIN_VALUE
-                            val delta = doubleTapSeekDelta(origin.x / size.width.coerceAtLeast(1), currentSeekStep)
-                            if (delta == 0L) {
+                            if (sideDelta == 0L) {
+                                lastSideSeekTime = Long.MIN_VALUE
+                                lastSideSeekDirection = 0
                                 if (current.canPlayPause) playPause()
                             } else if (current.canSeek && duration != null) {
-                                seek(doubleTapSeekPosition(current.positionMs, duration, delta))
-                                doubleTapFeedback(delta)
+                                lastSideSeekTime = latest.uptimeMillis
+                                lastSideSeekDirection = sideDirection
+                                val target = doubleTapSeekPosition(current.positionMs, duration, sideDelta)
+                                lastSideSeekTargetMs = target
+                                seek(target)
+                                doubleTapFeedback(sideDelta)
                             }
                         } else {
+                            lastSideSeekTime = Long.MIN_VALUE
+                            lastSideSeekDirection = 0
                             lastTapTime = latest.uptimeMillis
                             lastTapPosition = latest.position
                             singleTapJob?.cancel()
