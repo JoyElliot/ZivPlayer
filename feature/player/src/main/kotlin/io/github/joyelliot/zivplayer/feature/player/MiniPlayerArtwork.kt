@@ -7,19 +7,23 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.ZivLibraryTile
 import io.github.joyelliot.zivplayer.designsystem.ZivPlaybackIcon
+import io.github.joyelliot.zivplayer.designsystem.ZivSmoothRoundedShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,14 +44,31 @@ internal fun MiniPlayerArtwork(state: PlayerUiState) {
         }
         val bitmap = frame
         // 12 dp inside the shell's 20 dp corner, with an 8 dp inset on both axes.
-        val artwork = Modifier.size(width = 56.dp, height = 32.dp).clip(RoundedCornerShape(12.dp))
-        if (bitmap != null) {
-            Image(bitmap.asImageBitmap(), contentDescription = null,
-                modifier = artwork.testTag("mini_video_thumbnail"),
-                contentScale = ContentScale.Crop)
-        } else {
-            ZivLibraryTile(if (state.isAudioOnly) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-                artwork.testTag("mini_artwork_placeholder"), cornerRadius = 12.dp)
+        val artwork = Modifier.size(width = 56.dp, height = 32.dp).clip(ZivSmoothRoundedShape(12.dp))
+        val imageAlpha by animateFloatAsState(
+            targetValue = if (bitmap != null) 1f else 0f,
+            animationSpec = tween(220),
+            label = "mini_artwork_fade",
+        )
+        Box(artwork) {
+            if (bitmap == null || imageAlpha < 0.99f) {
+                ZivLibraryTile(
+                    if (state.isAudioOnly) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                    Modifier.matchParentSize().testTag("mini_artwork_placeholder"),
+                    cornerRadius = 12.dp,
+                )
+            }
+            if (bitmap != null) {
+                Image(
+                    bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = imageAlpha }
+                        .testTag("mini_video_thumbnail"),
+                    contentScale = ContentScale.Crop,
+                )
+            }
         }
     }
 }

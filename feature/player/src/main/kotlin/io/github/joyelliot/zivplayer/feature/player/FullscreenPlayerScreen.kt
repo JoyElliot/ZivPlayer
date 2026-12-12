@@ -3,14 +3,19 @@
 package io.github.joyelliot.zivplayer.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +27,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.*
 import kotlinx.coroutines.delay
@@ -75,6 +81,7 @@ fun FullscreenPlayerScreen(
 ) {
     var controlsVisible by remember(state.playbackIdentity) { mutableStateOf(true) }
     var menuPage by remember(state.playbackIdentity) { mutableStateOf<PlayerQuickPage?>(null) }
+    var lastMenuPage by remember(state.playbackIdentity) { mutableStateOf(PlayerQuickPage.MAIN) }
     var locked by remember(state.playbackIdentity) { mutableStateOf(false) }
     var unlockVisible by remember { mutableStateOf(true) }
     var gestureActive by remember { mutableStateOf(false) }
@@ -97,7 +104,7 @@ fun FullscreenPlayerScreen(
         }
     }
     fun reveal() { controlsVisible = true; interactionRevision++ }
-    fun openMenu(page: PlayerQuickPage) { reveal(); menuPage = page }
+    fun openMenu(page: PlayerQuickPage) { reveal(); lastMenuPage = page; menuPage = page }
     LaunchedEffect(interactionEnabled) {
         if (interactionEnabled) reveal() else { menuPage = null; locked = false }
     }
@@ -118,7 +125,8 @@ fun FullscreenPlayerScreen(
     LaunchedEffect(locked, unlockVisible, interactionRevision) {
         if (locked && unlockVisible) { delay(3_000); unlockVisible = false }
     }
-    LaunchedEffect(state.playbackIdentity, doubleTapRevision) { delay(800); doubleTapDelta = null }
+    // 740 ms hold + 110 ms exit fade completes smoothly within 850 ms.
+    LaunchedEffect(state.playbackIdentity, doubleTapRevision) { delay(740); doubleTapDelta = null }
     ZivTheme(appearance = ZivAppearance.DARK, applySystemBars = drawBackground) {
         BoxWithConstraints(modifier.fillMaxSize().then(if (drawBackground) Modifier.background(Color.Black) else Modifier)) {
             val safeInsets = contentInsets.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -141,18 +149,18 @@ fun FullscreenPlayerScreen(
                     Box(
                         Modifier
                             .size(if (compact) 128.dp else 96.dp)
-                            .clip(RoundedCornerShape(28.dp))
+                            .clip(ZivShapes.Sheet)
                             .background(
                                 Brush.linearGradient(
                                     listOf(Color(0xFF23324A), Color(0xFF141B27)),
                                 ),
                             )
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp)),
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), ZivShapes.Sheet),
                         contentAlignment = Alignment.Center,
                     ) {
                         ZivPlaybackGlyph(ZivPlaybackIcon.AUDIO, Modifier.size(if (compact) 52.dp else 42.dp))
                     }
-                    ZivPlaybackText(state.title.orEmpty(), title = true, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    ZivPlaybackText(state.title.orEmpty(), title = true, textAlign = TextAlign.Center)
                 }
             }
             PlayerVideoGestures(state, interactionEnabled && !locked && menuPage == null && !queueVisible,
@@ -167,126 +175,307 @@ fun FullscreenPlayerScreen(
                 onDoubleTapSeek = { doubleTapDelta = it; doubleTapRevision++; interactionRevision++ },
                 seekStepSeconds = seekStepSeconds,
                 modifier = Modifier.matchParentSize())
-            AnimatedVisibility(controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
-                Modifier.matchParentSize(), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
-              Box(Modifier.fillMaxSize()) {
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
-                    .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    ZivPlaybackIconButton(ZivPlaybackIcon.BACK, exitDescription ?: stringResource(R.string.player_exit_fullscreen), onExit)
-                    ZivPlaybackText(state.title ?: stringResource(R.string.player_title),
-                        Modifier.weight(1f).padding(start = 8.dp, end = 12.dp), title = true, compact = true, maxLines = 1)
-                    if (!compact) {
-                        ZivPlaybackIconButton(ZivPlaybackIcon.AUDIO, stringResource(R.string.player_audio_tracks), { openMenu(PlayerQuickPage.AUDIO) })
-                        ZivPlaybackIconButton(ZivPlaybackIcon.SUBTITLES, stringResource(R.string.player_subtitles), { openMenu(PlayerQuickPage.SUBTITLE) })
-                    }
-                    ZivPlaybackIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.player_quick_menu), { openMenu(PlayerQuickPage.MAIN) })
-                }
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-                    .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) {
-                    val duration = state.durationMs?.takeIf { it > 0L }
-                    val fraction = sliderPosition ?: state.timelineProgress
-                    val position = if (sliderPosition != null && duration != null) (fraction * duration).toLong() else state.positionMs
-                    val elapsed = formatPlaybackTime(position)
-                    val total = duration?.let(::formatPlaybackTime) ?: stringResource(R.string.player_time_unknown)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ZivPlaybackText(elapsed, Modifier.widthIn(min = 42.dp), compact = true, maxLines = 1)
-                        key(state.playbackIdentity) {
-                            ZivPlaybackSlider(fraction, {
-                                sliderPosition = it
-                                reveal()
-                            }, {
-                                val progress = sliderPosition
-                                sliderPosition = null
-                                if (progress != null && duration != null) onSeekTo((progress * duration).toLong().coerceIn(0L, duration))
-                                reveal()
-                            }, Modifier.weight(1f).padding(horizontal = 8.dp), state.canSeek && duration != null,
-                                bufferedValue = if (duration != null) ((state.bufferedPositionMs ?: state.positionMs).toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                                description = stringResource(R.string.player_timeline_description, elapsed, total),
-                                onCancel = { sliderPosition = null; onSeekPreviewFinished() },
-                                onDragValueChange = {
-                                    if (duration != null) onSeekPreviewTo((it * duration).toLong().coerceIn(0L, duration))
-                                })
+            AnimatedVisibility(
+                controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
+                Modifier.matchParentSize(),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .animateEnterExit(
+                                enter = slideInVertically(spring(dampingRatio = 0.90f, stiffness = 460f)) { -it / 3 },
+                                exit = slideOutVertically(tween(130)) { -it / 3 },
+                            )
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.66f), Color.Black.copy(alpha = 0.24f), Color.Transparent),
+                                ),
+                            )
+                            .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ZivPlaybackIconButton(ZivPlaybackIcon.BACK, exitDescription ?: stringResource(R.string.player_exit_fullscreen), onExit)
+                        ZivPlaybackText(state.title ?: stringResource(R.string.player_title),
+                            Modifier.weight(1f).padding(start = 8.dp, end = 12.dp), title = true, compact = true, maxLines = 1)
+                        if (!compact) {
+                            ZivPlaybackIconButton(ZivPlaybackIcon.AUDIO, stringResource(R.string.player_audio_tracks), { openMenu(PlayerQuickPage.AUDIO) })
+                            ZivPlaybackIconButton(ZivPlaybackIcon.SUBTITLES, stringResource(R.string.player_subtitles), { openMenu(PlayerQuickPage.SUBTITLE) })
                         }
-                        ZivPlaybackText(total, Modifier.widthIn(min = 42.dp), compact = true, maxLines = 1,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        ZivPlaybackIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.player_quick_menu), { openMenu(PlayerQuickPage.MAIN) })
                     }
-                    Box(Modifier.fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(56.dp)) {
-                            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                                ZivPlaybackIconButton(ZivPlaybackIcon.UNLOCK, stringResource(R.string.player_lock_controls), {
-                                    locked = true; unlockVisible = true; interactionRevision++
-                                })
-                                val speedText = formatPlaybackSpeed(state.playbackSpeed)
-                                val speedDescription = stringResource(R.string.player_speed, speedText)
-                                ZivPlaybackTextButton(
-                                    speedText,
-                                    { openMenu(PlayerQuickPage.SPEED) },
-                                    Modifier.semantics { contentDescription = speedDescription },
-                                    enabled = state.canSetSpeed,
-                                )
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .animateEnterExit(
+                                enter = slideInVertically(spring(dampingRatio = 0.90f, stiffness = 460f)) { it / 3 },
+                                exit = slideOutVertically(tween(130)) { it / 3 },
+                            )
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.74f)),
+                                ),
+                            )
+                            .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp),
+                    ) {
+                        val duration = state.durationMs?.takeIf { it > 0L }
+                        val fraction = sliderPosition ?: state.timelineProgress
+                        val position = if (sliderPosition != null && duration != null) (fraction * duration).toLong() else state.positionMs
+                        val elapsed = formatPlaybackTime(position)
+                        val total = duration?.let(::formatPlaybackTime) ?: stringResource(R.string.player_time_unknown)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            ZivPlaybackText(elapsed, Modifier.widthIn(min = 42.dp), compact = true, maxLines = 1)
+                            key(state.playbackIdentity) {
+                                ZivPlaybackSlider(fraction, {
+                                    sliderPosition = it
+                                    reveal()
+                                }, {
+                                    val progress = sliderPosition
+                                    sliderPosition = null
+                                    if (progress != null && duration != null) onSeekTo((progress * duration).toLong().coerceIn(0L, duration))
+                                    reveal()
+                                }, Modifier.weight(1f).padding(horizontal = 8.dp), state.canSeek && duration != null,
+                                    bufferedValue = if (duration != null) ((state.bufferedPositionMs ?: state.positionMs).toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                                    description = stringResource(R.string.player_timeline_description, elapsed, total),
+                                    onCancel = { sliderPosition = null; onSeekPreviewFinished() },
+                                    onDragValueChange = {
+                                        if (duration != null) onSeekPreviewTo((it * duration).toLong().coerceIn(0L, duration))
+                                    })
                             }
-                            Row(Modifier.align(Alignment.CenterEnd)) {
-                                if (videoOptions.isNotEmpty()) ZivPlaybackIconButton(ZivPlaybackIcon.FIT, stringResource(R.string.player_video_fit), { openMenu(PlayerQuickPage.VIDEO) })
-                                ZivPlaybackIconButton(ZivPlaybackIcon.LIST, stringResource(R.string.player_queue), { reveal(); onQueue() })
-                                onRotate?.let { ZivPlaybackIconButton(ZivPlaybackIcon.FULLSCREEN, stringResource(R.string.player_rotate), it) }
+                            ZivPlaybackText(total, Modifier.widthIn(min = 42.dp), compact = true, maxLines = 1,
+                                textAlign = TextAlign.End)
+                        }
+                        Box(Modifier.fillMaxWidth()) {
+                            Box(Modifier.fillMaxWidth().height(56.dp)) {
+                                Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                                    ZivPlaybackIconButton(ZivPlaybackIcon.UNLOCK, stringResource(R.string.player_lock_controls), {
+                                        locked = true; unlockVisible = true; interactionRevision++
+                                    })
+                                    val speedText = formatPlaybackSpeed(state.playbackSpeed)
+                                    val speedDescription = stringResource(R.string.player_speed, speedText)
+                                    ZivPlaybackTextButton(
+                                        speedText,
+                                        { openMenu(PlayerQuickPage.SPEED) },
+                                        Modifier.semantics { contentDescription = speedDescription },
+                                        enabled = state.canSetSpeed,
+                                    )
+                                }
+                                Row(Modifier.align(Alignment.CenterEnd)) {
+                                    if (videoOptions.isNotEmpty()) ZivPlaybackIconButton(ZivPlaybackIcon.FIT, stringResource(R.string.player_video_fit), { openMenu(PlayerQuickPage.VIDEO) })
+                                    ZivPlaybackIconButton(ZivPlaybackIcon.LIST, stringResource(R.string.player_queue), { reveal(); onQueue() })
+                                    onRotate?.let { ZivPlaybackIconButton(ZivPlaybackIcon.FULLSCREEN, stringResource(R.string.player_rotate), it) }
+                                }
                             }
                         }
                     }
-                }
-                // One transport group changes placement across orientations. Recreating it in
-                // two responsive branches discarded its layers, focus and glyph animation state.
-                Box(Modifier.align(if (compact) Alignment.Center else Alignment.BottomCenter).fillMaxWidth()
-                    .then(if (compact) Modifier else Modifier
-                        .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(start = 20.dp, end = 20.dp, bottom = 4.dp))) {
-                    Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(if (compact) 36.dp else 24.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ZivPlaybackIconButton(ZivPlaybackIcon.PREVIOUS, stringResource(R.string.player_previous), { reveal(); onPrevious() }, enabled = canPrevious)
-                        ZivPlaybackIconButton(if (state.playWhenReady) ZivPlaybackIcon.PAUSE else ZivPlaybackIcon.PLAY,
-                            stringResource(if (state.playWhenReady) R.string.player_pause else R.string.player_play),
-                            { reveal(); onPlayPause() }, enabled = state.canPlayPause, prominent = true)
-                        ZivPlaybackIconButton(ZivPlaybackIcon.NEXT, stringResource(R.string.player_next), { reveal(); onNext() }, enabled = canNext)
+                    // One transport group changes placement across orientations. Recreating it in
+                    // two responsive branches discarded its layers, focus and glyph animation state.
+                    Box(
+                        Modifier
+                            .align(if (compact) Alignment.Center else Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .animateEnterExit(
+                                enter = scaleIn(spring(dampingRatio = 0.86f, stiffness = 500f), initialScale = 0.92f),
+                                exit = scaleOut(tween(130), targetScale = 0.94f),
+                            )
+                            .then(
+                                if (compact) Modifier else Modifier
+                                    .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                                    .padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                            ),
+                    ) {
+                        Row(
+                            Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 36.dp else 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ZivPlaybackIconButton(ZivPlaybackIcon.PREVIOUS, stringResource(R.string.player_previous), { reveal(); onPrevious() }, enabled = canPrevious)
+                            ZivPlaybackIconButton(if (state.playWhenReady) ZivPlaybackIcon.PAUSE else ZivPlaybackIcon.PLAY,
+                                stringResource(if (state.playWhenReady) R.string.player_pause else R.string.player_play),
+                                { reveal(); onPlayPause() }, enabled = state.canPlayPause, prominent = true)
+                            ZivPlaybackIconButton(ZivPlaybackIcon.NEXT, stringResource(R.string.player_next), { reveal(); onNext() }, enabled = canNext)
+                        }
                     }
                 }
             }
-              }
             if (locked) {
                 Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { unlockVisible = true; interactionRevision++ } })
-                if (unlockVisible) Row(Modifier.align(Alignment.BottomStart)
-                    .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
-                    .padding(start = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ZivPlaybackIconButton(ZivPlaybackIcon.LOCK, stringResource(R.string.player_unlock_controls), { locked = false; reveal() })
+                AnimatedVisibility(
+                    unlockVisible,
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
+                        .padding(start = 20.dp, bottom = 12.dp),
+                    enter = fadeIn(tween(160)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.88f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.90f),
+                ) {
+                    Box(
+                        Modifier
+                            .clip(ZivShapes.Capsule)
+                            .background(Color(0xC8121620))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule),
+                    ) {
+                        ZivPlaybackIconButton(ZivPlaybackIcon.LOCK, stringResource(R.string.player_unlock_controls), { locked = false; reveal() })
+                    }
                 }
             }
-            val hint = when {
-                levelPreview != null -> stringResource(if (levelPreview!!.first) R.string.player_brightness_description else R.string.player_volume_description,
-                    (levelPreview!!.second * 100f).toInt())
-                speedPreview != null -> stringResource(R.string.player_hold_speed, formatPlaybackSpeed(checkNotNull(speedPreview)))
-                seekPreview != null -> stringResource(R.string.player_seek_preview, formatPlaybackTime(checkNotNull(seekPreview)), state.durationMs?.let(::formatPlaybackTime).orEmpty())
-                else -> null
-            }
-            if (hint != null) Box(Modifier.align(if (speedPreview != null) Alignment.TopCenter else Alignment.Center)
-                .padding(top = 28.dp).background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 18.dp, vertical = 10.dp)) { ZivPlaybackText(hint) }
-            doubleTapDelta?.let { delta ->
-                val seconds = (abs(delta) / 1000L).toInt().coerceAtLeast(1)
-                val feedbackText = if (seconds == 5) {
-                    stringResource(if (delta < 0) R.string.player_rewind_five else R.string.player_forward_five)
-                } else {
-                    stringResource(if (delta < 0) R.string.player_rewind_seconds else R.string.player_forward_seconds, seconds)
+            // Key transient gesture feedback to playbackIdentity so media switches clear it immediately.
+            key(state.playbackIdentity) {
+                var lastLevel by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
+                if (levelPreview != null) lastLevel = levelPreview
+                AnimatedVisibility(
+                    visible = levelPreview != null,
+                    modifier = Modifier.align(Alignment.Center),
+                    enter = fadeIn(tween(120)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.90f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.94f),
+                ) {
+                    lastLevel?.let { (isBrightness, rawLevel) ->
+                        val clamped = rawLevel.coerceIn(0f, 1f)
+                        val percent = (clamped * 100f).toInt()
+                        val animatedFill by animateFloatAsState(
+                            targetValue = clamped,
+                            animationSpec = ZivMotion.QuickSpring,
+                            label = "hud_level_bar",
+                        )
+                        val hudDescription = stringResource(
+                            if (isBrightness) R.string.player_brightness_description else R.string.player_volume_description,
+                            percent,
+                        )
+                        Row(
+                            Modifier
+                                .semantics { contentDescription = hudDescription }
+                                .clip(ZivShapes.Capsule)
+                                .background(Color(0xD8121620))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            ZivPlaybackGlyph(
+                                if (isBrightness) ZivPlaybackIcon.BRIGHTNESS else ZivPlaybackIcon.VOLUME,
+                                Modifier.size(20.dp),
+                                color = if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF),
+                            )
+                            Box(
+                                Modifier
+                                    .width(116.dp)
+                                    .height(6.dp)
+                                    .clip(ZivShapes.Capsule)
+                                    .background(Color.White.copy(alpha = 0.20f)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(animatedFill)
+                                        .clip(ZivShapes.Capsule)
+                                        .background(if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF)),
+                                )
+                            }
+                            ZivPlaybackText(
+                                "$percent%",
+                                Modifier.widthIn(min = 38.dp),
+                                compact = true,
+                                maxLines = 1,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
                 }
-                Box(Modifier.align(if (delta < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(24.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    ZivPlaybackText(feedbackText)
+
+                val activeHint = when {
+                    levelPreview != null -> null
+                    speedPreview != null -> true to stringResource(R.string.player_hold_speed, formatPlaybackSpeed(checkNotNull(speedPreview)))
+                    seekPreview != null -> false to stringResource(
+                        R.string.player_seek_preview,
+                        formatPlaybackTime(checkNotNull(seekPreview)),
+                        state.durationMs?.let(::formatPlaybackTime).orEmpty(),
+                    )
+                    else -> null
+                }
+                var lastHint by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                if (activeHint != null) lastHint = activeHint
+                val isSpeedTop = (activeHint ?: lastHint)?.first == true
+                AnimatedVisibility(
+                    visible = activeHint != null,
+                    modifier = Modifier
+                        .align(if (isSpeedTop) Alignment.TopCenter else Alignment.Center)
+                        .then(
+                            if (isSpeedTop) Modifier
+                                .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
+                                .padding(top = 20.dp)
+                            else Modifier,
+                        ),
+                    enter = fadeIn(tween(120)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.90f),
+                    exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
+                ) {
+                    lastHint?.let { (isSpeed, text) ->
+                        Row(
+                            Modifier
+                                .clip(ZivShapes.Capsule)
+                                .background(Color(0xD8121620))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
+                                .padding(horizontal = 20.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (isSpeed) {
+                                ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
+                            }
+                            ZivPlaybackText(text, maxLines = 1)
+                        }
+                    }
+                }
+
+                var lastDoubleTap by remember { mutableStateOf<Long?>(null) }
+                if (doubleTapDelta != null) lastDoubleTap = doubleTapDelta
+                val activeDelta = doubleTapDelta ?: lastDoubleTap
+                AnimatedVisibility(
+                    visible = doubleTapDelta != null,
+                    modifier = Modifier
+                        .align(if ((activeDelta ?: 0L) < 0L) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(24.dp),
+                    enter = fadeIn(tween(110)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.88f),
+                    exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.92f),
+                ) {
+                    activeDelta?.let { delta ->
+                        val seconds = (abs(delta) / 1000L).toInt().coerceAtLeast(1)
+                        val feedbackText = if (seconds == 5) {
+                            stringResource(if (delta < 0) R.string.player_rewind_five else R.string.player_forward_five)
+                        } else {
+                            stringResource(if (delta < 0) R.string.player_rewind_seconds else R.string.player_forward_seconds, seconds)
+                        }
+                        Box(
+                            Modifier
+                                .clip(ZivShapes.Capsule)
+                                .background(Color(0xD8121620))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
+                                .padding(horizontal = 20.dp, vertical = 13.dp),
+                        ) {
+                            ZivPlaybackText(feedbackText)
+                        }
+                    }
                 }
             }
-            if (showBuffering) {
-                Box(Modifier.align(Alignment.Center)) { ZivLoadingIndicator() }
+            AnimatedVisibility(
+                visible = showBuffering,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.88f),
+                exit = fadeOut(tween(120)),
+            ) {
+                Box(
+                    Modifier
+                        .clip(ZivShapes.Capsule)
+                        .background(Color(0xB8121620))
+                        .padding(14.dp),
+                ) {
+                    ZivLoadingIndicator()
+                }
             }
             if (hasError) {
                 val message = state.errorMessage ?: stringResource(R.string.player_status_error)
@@ -294,14 +483,14 @@ fun FullscreenPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.78f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .clip(ZivShapes.Card)
+                        .background(Color(0xE6141922))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Card)
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    ZivPlaybackText(message, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    ZivPlaybackText(message, textAlign = TextAlign.Center)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         val retryAction = onRetry ?: if (state.canPlayPause) onPlayPause else null
                         if (retryAction != null) {
@@ -313,19 +502,57 @@ fun FullscreenPlayerScreen(
                     }
                 }
             }
-            if (controlsVisible && !locked) statusMessage?.let {
-                ZivPlaybackText(it, Modifier.align(Alignment.TopCenter).windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top)).padding(top = 68.dp, start = 24.dp, end = 24.dp))
+            AnimatedVisibility(
+                visible = controlsVisible && !locked && statusMessage != null,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
+                    .padding(top = 66.dp, start = 24.dp, end = 24.dp),
+                enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.86f, stiffness = 560f)) { -it / 3 },
+                exit = fadeOut(tween(120)),
+            ) {
+                statusMessage?.let {
+                    Box(
+                        Modifier
+                            .clip(ZivShapes.Capsule)
+                            .background(Color(0xCC121620))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), ZivShapes.Capsule)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        ZivPlaybackText(it, compact = true, maxLines = 2, textAlign = TextAlign.Center)
+                    }
+                }
             }
-            AnimatedVisibility(menuPage != null && interactionEnabled, Modifier.matchParentSize(),
-                enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
-                val page = menuPage ?: PlayerQuickPage.MAIN
-                PlayerQuickMenu(state, { menuPage = null; reveal() }, onPlaybackSpeedChange, onVolumeChange,
-                    onRepeatModeChange, onSelectTrack, onOpenSubtitle, videoOptions, onVideoOptionSelected,
-                    initialPage = page, onQueue = { menuPage = null; onQueue() },
-                    onPictureInPicture = onPictureInPicture, onOpenMedia = onOpenMedia, onStop = onStop,
-                    contentInsets = contentInsets, onShuffleModeChange = onShuffleModeChange,
-                    audioDelayMs = audioDelayMs, subtitleDelayMs = subtitleDelayMs,
-                    onAudioDelayChange = onAudioDelayChange, onSubtitleDelayChange = onSubtitleDelayChange)
+            AnimatedVisibility(
+                menuPage != null && interactionEnabled,
+                Modifier.matchParentSize(),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
+            ) {
+                CompositionLocalProvider(LocalPlayerPanelVisibilityScope provides this) {
+                    PlayerQuickMenu(
+                        state,
+                        { menuPage = null; reveal() },
+                        onPlaybackSpeedChange,
+                        onVolumeChange,
+                        onRepeatModeChange,
+                        onSelectTrack,
+                        onOpenSubtitle,
+                        videoOptions,
+                        onVideoOptionSelected,
+                        initialPage = menuPage ?: lastMenuPage,
+                        onQueue = { menuPage = null; onQueue() },
+                        onPictureInPicture = onPictureInPicture,
+                        onOpenMedia = onOpenMedia,
+                        onStop = onStop,
+                        contentInsets = contentInsets,
+                        onShuffleModeChange = onShuffleModeChange,
+                        audioDelayMs = audioDelayMs,
+                        subtitleDelayMs = subtitleDelayMs,
+                        onAudioDelayChange = onAudioDelayChange,
+                        onSubtitleDelayChange = onSubtitleDelayChange,
+                    )
+                }
             }
         }
     }

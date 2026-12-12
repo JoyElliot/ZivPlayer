@@ -2,13 +2,21 @@
 
 package io.github.joyelliot.zivplayer.feature.player
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,20 +66,39 @@ fun PlayerQuickMenu(
         PlayerQuickPage.SUBTITLE -> R.string.player_subtitles
         PlayerQuickPage.VIDEO -> R.string.player_video_fit
     })
-    PlayerSidePanel(title, stringResource(R.string.player_close_menu), onDismiss,
-        onBack = if (page != PlayerQuickPage.MAIN) ({ page = PlayerQuickPage.MAIN }) else null, insets = contentInsets) {
-        Crossfade(page, Modifier.weight(1f), animationSpec = tween(160), label = "quick menu page") { displayedPage ->
+    PlayerSidePanel(
+        title,
+        stringResource(R.string.player_close_menu),
+        onDismiss,
+        onBack = if (page != PlayerQuickPage.MAIN) ({ page = PlayerQuickPage.MAIN }) else null,
+        insets = contentInsets,
+    ) {
+        AnimatedContent(
+            targetState = page,
+            modifier = Modifier.weight(1f),
+            transitionSpec = {
+                val forward = targetState != PlayerQuickPage.MAIN && initialState == PlayerQuickPage.MAIN
+                val enter = fadeIn(tween(180)) + slideInHorizontally(
+                    spring(dampingRatio = 0.88f, stiffness = 460f),
+                ) { if (forward) it / 5 else -it / 5 }
+                val exit = fadeOut(tween(120)) + slideOutHorizontally(
+                    tween(120),
+                ) { if (forward) -it / 8 else it / 5 }
+                (enter togetherWith exit).using(SizeTransform(clip = false))
+            },
+            label = "quick_menu_page",
+        ) { displayedPage ->
             Column(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (displayedPage) {
                     PlayerQuickPage.MAIN -> {
                         val activeFit = videoOptions.firstOrNull { it.selected }?.label
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             QuickTile(
                                 icon = ZivPlaybackIcon.SPEED,
                                 label = stringResource(R.string.player_speed_title),
@@ -90,7 +117,7 @@ fun PlayerQuickMenu(
                                 modifier = Modifier.weight(1f),
                             ) { page = PlayerQuickPage.SUBTITLE }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             QuickTile(
                                 icon = ZivPlaybackIcon.FIT,
                                 label = stringResource(R.string.player_video_fit),
@@ -119,19 +146,28 @@ fun PlayerQuickMenu(
                             ) { onQueue?.invoke() }
                         }
                         if (onShuffleModeChange != null) {
-                            ActionRow(
-                                icon = ZivPlaybackIcon.SHUFFLE,
-                                label = stringResource(if (state.shuffleEnabled) R.string.player_shuffle_on else R.string.player_shuffle_off),
-                                enabled = state.canSetShuffle,
-                            ) { onShuffleModeChange(!state.shuffleEnabled) }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(ZivShapes.Medium)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
+                            ) {
+                                ActionRow(
+                                    icon = ZivPlaybackIcon.SHUFFLE,
+                                    label = stringResource(if (state.shuffleEnabled) R.string.player_shuffle_on else R.string.player_shuffle_off),
+                                    enabled = state.canSetShuffle,
+                                ) { onShuffleModeChange(!state.shuffleEnabled) }
+                            }
                         }
 
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .clip(ZivShapes.Medium)
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 ZivPlaybackGlyph(ZivPlaybackIcon.VOLUME, Modifier.size(20.dp))
@@ -153,8 +189,9 @@ fun PlayerQuickMenu(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.05f)),
+                                .clip(ZivShapes.Medium)
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
                         ) {
                             onPictureInPicture?.let { action ->
                                 ActionRow(
@@ -182,9 +219,9 @@ fun PlayerQuickMenu(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.03f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .clip(ZivShapes.Small)
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                         ) {
                             ZivPlaybackText(
                                 stringResource(R.string.player_gesture_help),
@@ -198,10 +235,31 @@ fun PlayerQuickMenu(
                         listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f).chunked(3).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { speed ->
-                                    Box(Modifier.weight(1f).height(52.dp).semantics { selected = state.playbackSpeed == speed }
-                                        .background(if (state.playbackSpeed == speed) Color(0x3352B9FF) else Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                                        .clickable(enabled = state.canSetSpeed, role = Role.RadioButton) { onPlaybackSpeedChange(speed) },
-                                        contentAlignment = Alignment.Center) { ZivPlaybackText(formatPlaybackSpeed(speed), secondary = !state.canSetSpeed) }
+                                    val active = state.playbackSpeed == speed
+                                    val interaction = remember { MutableInteractionSource() }
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .zivPressScale(interaction, pressedScale = 0.95f, enabled = state.canSetSpeed)
+                                            .semantics { selected = active }
+                                            .clip(ZivShapes.Small)
+                                            .background(if (active) Color(0x3652B9FF) else Color.White.copy(alpha = 0.06f))
+                                            .border(
+                                                1.dp,
+                                                if (active) Color(0x8852B9FF) else Color.White.copy(alpha = 0.06f),
+                                                ZivShapes.Small,
+                                            )
+                                            .clickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                enabled = state.canSetSpeed,
+                                                role = Role.RadioButton,
+                                            ) { onPlaybackSpeedChange(speed) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ZivPlaybackText(formatPlaybackSpeed(speed), secondary = !state.canSetSpeed)
+                                    }
                                 }
                             }
                         }
@@ -214,7 +272,7 @@ fun PlayerQuickMenu(
                         if (kind == PlayerTrackKind.SUBTITLE) ChoiceRow(stringResource(R.string.player_subtitles_off), tracks.none { it.selected }, state.canSelectTracks) { onSelectTrack(kind, null) }
                         tracks.forEach { track -> ChoiceRow(track.label, track.selected, state.canSelectTracks) { onSelectTrack(kind, track.id) } }
                         if (kind == PlayerTrackKind.AUDIO && onAudioDelayChange != null) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
                             QuickDelayAdjuster(
                                 title = stringResource(R.string.player_audio_delay),
                                 valueMs = audioDelayMs,
@@ -225,11 +283,19 @@ fun PlayerQuickMenu(
                             )
                         }
                         if (kind == PlayerTrackKind.SUBTITLE) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                            ActionRow(ZivPlaybackIcon.FOLDER, stringResource(R.string.player_open_subtitle), state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(ZivShapes.Medium)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
+                            ) {
+                                ActionRow(ZivPlaybackIcon.FOLDER, stringResource(R.string.player_open_subtitle), state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
+                            }
                             state.subtitleMessage?.let { ZivPlaybackText(it, Modifier.padding(12.dp), secondary = true) }
                             if (onSubtitleDelayChange != null) {
-                                Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
                                 QuickDelayAdjuster(
                                     title = stringResource(R.string.player_subtitle_delay),
                                     valueMs = subtitleDelayMs,
@@ -257,12 +323,15 @@ private fun QuickTile(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .zivPressScale(interaction, pressedScale = 0.95f, enabled = enabled)
+            .clip(ZivShapes.Medium)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -283,11 +352,14 @@ private fun ActionRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
+            .zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled)
+            .clip(ZivShapes.Small)
             .heightIn(min = 50.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -299,10 +371,20 @@ private fun ActionRow(
 
 @Composable
 private fun ChoiceRow(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { selected = checked }
-        .background(if (checked) Color(0x2252B9FF) else Color.Transparent, RoundedCornerShape(10.dp))
-        .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled)
+            .semantics { selected = checked }
+            .clip(ZivShapes.Small)
+            .background(if (checked) Color(0x2852B9FF) else Color.White.copy(alpha = 0.04f))
+            .then(if (checked) Modifier.border(1.dp, Color(0x6652B9FF), ZivShapes.Small) else Modifier)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ZivPlaybackText(label, Modifier.weight(1f), secondary = !enabled, maxLines = 3)
         if (checked) ZivPlaybackGlyph(ZivPlaybackIcon.CHECK, Modifier.padding(start = 12.dp).size(20.dp))
     }
@@ -322,10 +404,11 @@ private fun QuickDelayAdjuster(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .clip(ZivShapes.Medium)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ZivPlaybackText(title, Modifier.weight(1f))
@@ -339,13 +422,15 @@ private fun QuickDelayAdjuster(
                 "+$fineStep" to (valueMs + fineStep).coerceIn(range),
                 "+$coarseLabel" to (valueMs + coarseStep).coerceIn(range),
             ).forEach { (label, target) ->
+                val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .weight(1f)
                         .height(38.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(role = Role.Button) { onChange(target) },
+                        .zivPressScale(interaction, pressedScale = 0.93f)
+                        .clip(ZivShapes.Capsule)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onChange(target) },
                     contentAlignment = Alignment.Center,
                 ) {
                     ZivPlaybackText(label, compact = true, maxLines = 1, textAlign = TextAlign.Center)

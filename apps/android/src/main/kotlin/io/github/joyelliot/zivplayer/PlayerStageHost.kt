@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -31,6 +32,7 @@ import io.github.joyelliot.zivplayer.core.model.VideoFit
 import io.github.joyelliot.zivplayer.designsystem.ZivNavigationStyle
 import io.github.joyelliot.zivplayer.designsystem.ZivPageStackState
 import io.github.joyelliot.zivplayer.feature.player.FullscreenPlayerScreen
+import io.github.joyelliot.zivplayer.feature.player.LocalPlayerPanelVisibilityScope
 import io.github.joyelliot.zivplayer.feature.player.PlayerQueuePanel
 import io.github.joyelliot.zivplayer.feature.player.PlayerQuickOption
 import io.github.joyelliot.zivplayer.feature.player.PlayerRepeatMode
@@ -335,10 +337,12 @@ internal fun PlayerStageHost(
             )
             AnimatedVisibility(
                 showQueue && showsControls && !presentation.dragging,
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(120)),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
             ) {
-                PlayerQueuePanel(playerState, { onShowQueueChange(false) }, onSelectQueueItem, controlInsets)
+                CompositionLocalProvider(LocalPlayerPanelVisibilityScope provides this) {
+                    PlayerQueuePanel(playerState, { onShowQueueChange(false) }, onSelectQueueItem, controlInsets)
+                }
             }
         }
         if ((showsControls && !presentation.dragging || presentation.dragging && presentation.dragSource == "handle") &&
