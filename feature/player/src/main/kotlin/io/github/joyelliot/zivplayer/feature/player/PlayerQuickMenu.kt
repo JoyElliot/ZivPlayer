@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,13 +25,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.joyelliot.zivplayer.designsystem.*
+
+internal val MenuSurfaceColor = Color.White.copy(alpha = 0.065f)
+internal val MenuBorderColor = Color.White.copy(alpha = 0.08f)
+internal val MenuActiveSurfaceColor = Color(0x2852B9FF)
+internal val MenuActiveBorderColor = Color(0x8052B9FF)
+internal val MenuDividerColor = Color.White.copy(alpha = 0.07f)
+internal val MenuBorderWidth = 0.75.dp
+internal val MenuCardShape = ZivShapes.Medium
+internal val MenuPillShape = ZivShapes.Small
+internal val MenuHorizontalPadding = 16.dp
+internal val CardPaddingHorizontal = 14.dp
+internal val CardPaddingVertical = 12.dp
+internal val CardSpacing = 10.dp
+internal val GridSpacing = 8.dp
 
 data class PlayerQuickOption(val id: String, val label: String, val selected: Boolean)
 enum class PlayerQuickPage { MAIN, SPEED, AUDIO, SUBTITLE, VIDEO, TIMER }
@@ -83,7 +103,7 @@ fun PlayerQuickMenu(
         onDismiss,
         onBack = if (page != PlayerQuickPage.MAIN) ({ page = PlayerQuickPage.MAIN }) else null,
         insets = contentInsets,
-    ) {
+    ) { bottomPadding ->
         AnimatedContent(
             targetState = page,
             modifier = Modifier.weight(1f),
@@ -103,37 +123,44 @@ fun PlayerQuickMenu(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 8.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(start = MenuHorizontalPadding, end = MenuHorizontalPadding, top = 10.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(CardSpacing),
             ) {
                 when (displayedPage) {
                     PlayerQuickPage.MAIN -> {
                         val activeFit = videoOptions.firstOrNull { it.selected }?.label
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(GridSpacing),
+                        ) {
                             QuickTile(
                                 icon = ZivPlaybackIcon.SPEED,
                                 label = stringResource(R.string.player_speed_title),
                                 subtitle = formatPlaybackSpeed(state.playbackSpeed),
-                                modifier = Modifier.weight(1f),
+                                active = state.playbackSpeed != 1f,
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_speed"),
                                 enabled = state.canSetSpeed,
                             ) { page = PlayerQuickPage.SPEED }
                             QuickTile(
                                 icon = ZivPlaybackIcon.AUDIO,
                                 label = stringResource(R.string.player_audio_tracks),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_audio"),
                             ) { page = PlayerQuickPage.AUDIO }
                             QuickTile(
                                 icon = ZivPlaybackIcon.SUBTITLES,
                                 label = stringResource(R.string.player_subtitles),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_subtitles"),
                             ) { page = PlayerQuickPage.SUBTITLE }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(GridSpacing),
+                        ) {
                             QuickTile(
                                 icon = ZivPlaybackIcon.FIT,
                                 label = stringResource(R.string.player_video_fit),
                                 subtitle = activeFit,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_fit"),
                                 enabled = videoOptions.isNotEmpty() || (state.hasVideo && onVideoTransformChange != null),
                             ) { page = PlayerQuickPage.VIDEO }
                             QuickTile(
@@ -143,7 +170,8 @@ fun PlayerQuickMenu(
                                     PlayerRepeatMode.ONE -> R.string.player_repeat_one
                                     PlayerRepeatMode.ALL -> R.string.player_repeat_all
                                 }),
-                                modifier = Modifier.weight(1f),
+                                active = state.repeatMode != PlayerRepeatMode.OFF,
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_repeat"),
                                 enabled = state.canSetRepeat,
                             ) {
                                 onRepeatModeChange(PlayerRepeatMode.entries[(state.repeatMode.ordinal + 1) % PlayerRepeatMode.entries.size])
@@ -152,13 +180,22 @@ fun PlayerQuickMenu(
                                 icon = ZivPlaybackIcon.LIST,
                                 label = stringResource(R.string.player_queue),
                                 subtitle = "${state.queue.size}",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).testTag("player_quick_tile_queue"),
                                 enabled = onQueue != null,
                             ) { onQueue?.invoke() }
                         }
-                        if (onSleepTimerSelect != null || onAbLoopAction != null || (onScreenshot != null && state.hasVideo)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (onSleepTimerSelect != null) {
+                        val showTimerTile = onSleepTimerSelect != null
+                        val showAbLoopTile = onAbLoopAction != null
+                        val showScreenshotTile = onScreenshot != null && state.hasVideo
+                        val row3Count = (if (showTimerTile) 1 else 0) +
+                            (if (showAbLoopTile) 1 else 0) +
+                            (if (showScreenshotTile) 1 else 0)
+                        if (row3Count > 0) {
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(GridSpacing),
+                            ) {
+                                if (showTimerTile) {
                                     val timerSubtitle = when {
                                         sleepTimer.preset == SleepTimerPreset.END_OF_TRACK -> stringResource(R.string.player_sleep_end_of_track)
                                         sleepTimer.active -> formatSleepTimerRemaining(sleepTimer.remainingSeconds)
@@ -168,7 +205,8 @@ fun PlayerQuickMenu(
                                         icon = ZivPlaybackIcon.TIMER,
                                         label = stringResource(R.string.player_sleep_timer),
                                         subtitle = timerSubtitle,
-                                        modifier = Modifier.weight(1f),
+                                        active = sleepTimer.active,
+                                        modifier = Modifier.weight(1f).testTag("player_quick_tile_timer"),
                                     ) { page = PlayerQuickPage.TIMER }
                                 }
                                 if (onAbLoopAction != null) {
@@ -181,7 +219,8 @@ fun PlayerQuickMenu(
                                         icon = ZivPlaybackIcon.LOOP_AB,
                                         label = stringResource(R.string.player_ab_loop),
                                         subtitle = abSubtitle,
-                                        modifier = Modifier.weight(1f),
+                                        active = abLoop.hasPointA,
+                                        modifier = Modifier.weight(1f).testTag("player_quick_tile_ab_loop"),
                                         enabled = state.canSeek && (state.durationMs ?: 0L) > 0L,
                                     ) { onAbLoopAction() }
                                 }
@@ -189,20 +228,17 @@ fun PlayerQuickMenu(
                                     QuickTile(
                                         icon = ZivPlaybackIcon.CAMERA,
                                         label = stringResource(R.string.player_screenshot),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).testTag("player_quick_tile_screenshot"),
                                         enabled = state.canRenderVideo,
                                     ) { onDismiss(); onScreenshot() }
+                                }
+                                repeat(3 - row3Count) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                         if (onShuffleModeChange != null) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(ZivShapes.Medium)
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
-                            ) {
+                            PlayerMenuCard {
                                 ActionRow(
                                     icon = ZivPlaybackIcon.SHUFFLE,
                                     label = stringResource(if (state.shuffleEnabled) R.string.player_shuffle_on else R.string.player_shuffle_off),
@@ -211,107 +247,118 @@ fun PlayerQuickMenu(
                             }
                         }
 
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(ZivShapes.Medium)
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                ZivPlaybackGlyph(ZivPlaybackIcon.VOLUME, Modifier.size(20.dp))
-                                ZivPlaybackText(stringResource(R.string.player_volume), Modifier.padding(start = 10.dp).weight(1f))
-                                ZivPlaybackText("${(state.volume * 100).toInt()}%", secondary = true, compact = true)
-                            }
-                            var volume by remember(state.volume) { mutableFloatStateOf(state.volume.coerceIn(0f, 1f)) }
-                            ZivPlaybackSlider(
-                                volume,
-                                { volume = it; onVolumeChange(it) },
-                                { onVolumeChange(volume) },
-                                Modifier.fillMaxWidth(),
-                                state.canSetVolume,
-                                description = stringResource(R.string.player_volume),
-                                onCancel = { volume = state.volume },
-                            )
-                            if (onAudioBoostChange != null) {
-                                Spacer(Modifier.height(6.dp))
+                        PlayerMenuCard {
+                            Column(Modifier.padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    ZivPlaybackText(stringResource(R.string.player_audio_boost), Modifier.weight(1f), compact = true)
-                                    ZivPlaybackText(
-                                        if (audioBoostPercent > 0) "+$audioBoostPercent%" else "0%",
-                                        secondary = audioBoostPercent == 0,
-                                        compact = true,
-                                    )
+                                    ZivPlaybackGlyph(ZivPlaybackIcon.VOLUME, Modifier.size(20.dp))
+                                    ZivPlaybackText(stringResource(R.string.player_volume), Modifier.padding(start = 10.dp).weight(1f))
+                                    ZivPlaybackText("${(state.volume * 100).toInt()}%", secondary = true, compact = true)
                                 }
-                                Spacer(Modifier.height(6.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(0, 50, 100, 150, 200).forEach { level ->
-                                        val selectedBoost = audioBoostPercent == level
-                                        val pillInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            Modifier
-                                                .weight(1f)
-                                                .height(34.dp)
-                                                .zivPressScale(pillInteraction, pressedScale = 0.93f)
-                                                .clip(ZivShapes.Capsule)
-                                                .background(if (selectedBoost) Color(0x3852B9FF) else Color.White.copy(alpha = 0.08f))
-                                                .then(if (selectedBoost) Modifier.border(1.dp, Color(0x8852B9FF), ZivShapes.Capsule) else Modifier)
-                                                .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
-                                                    onAudioBoostChange(level)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            ZivPlaybackText(if (level == 0) "0%" else "+$level%", compact = true, maxLines = 1)
+                                var volume by remember(state.volume) { mutableFloatStateOf(state.volume.coerceIn(0f, 1f)) }
+                                ZivPlaybackSlider(
+                                    volume,
+                                    { volume = it; onVolumeChange(it) },
+                                    { onVolumeChange(volume) },
+                                    Modifier.fillMaxWidth(),
+                                    state.canSetVolume,
+                                    description = stringResource(R.string.player_volume),
+                                    onCancel = { volume = state.volume },
+                                    barHeight = 36.dp,
+                                )
+                                if (onAudioBoostChange != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        ZivPlaybackText(stringResource(R.string.player_audio_boost), Modifier.weight(1f), compact = true)
+                                        ZivPlaybackText(
+                                            if (audioBoostPercent > 0) "+$audioBoostPercent%" else "0%",
+                                            secondary = audioBoostPercent == 0,
+                                            compact = true,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(0, 50, 100, 150, 200).forEach { level ->
+                                            val selectedBoost = audioBoostPercent == level
+                                            val pillInteraction = remember { MutableInteractionSource() }
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .height(36.dp)
+                                                    .zivPressScale(pillInteraction, pressedScale = 0.93f)
+                                                    .clip(MenuPillShape)
+                                                    .background(if (selectedBoost) MenuActiveSurfaceColor else Color.White.copy(alpha = 0.08f))
+                                                    .border(
+                                                        MenuBorderWidth,
+                                                        if (selectedBoost) MenuActiveBorderColor else MenuBorderColor,
+                                                        MenuPillShape,
+                                                    )
+                                                    .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
+                                                        onAudioBoostChange(level)
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                ZivPlaybackText(if (level == 0) "0%" else "+$level%", compact = true, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(ZivShapes.Medium)
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
-                        ) {
+                        val actionRows = buildList<@Composable () -> Unit> {
                             if (onSkipIntro != null && state.hasVideo && state.canSeek) {
-                                ActionRow(
-                                    icon = ZivPlaybackIcon.SKIP_INTRO,
-                                    label = stringResource(R.string.player_skip_intro),
-                                    enabled = (state.durationMs ?: 0L) > 0L,
-                                ) { onDismiss(); onSkipIntro() }
+                                add {
+                                    ActionRow(
+                                        icon = ZivPlaybackIcon.SKIP_INTRO,
+                                        label = stringResource(R.string.player_skip_intro),
+                                        enabled = (state.durationMs ?: 0L) > 0L,
+                                    ) { onDismiss(); onSkipIntro() }
+                                }
                             }
                             onPictureInPicture?.let { action ->
-                                ActionRow(
-                                    icon = ZivPlaybackIcon.PIP,
-                                    label = stringResource(R.string.player_pip),
-                                    enabled = state.canRenderVideo && state.hasVideo,
-                                ) { onDismiss(); action() }
+                                add {
+                                    ActionRow(
+                                        icon = ZivPlaybackIcon.PIP,
+                                        label = stringResource(R.string.player_pip),
+                                        enabled = state.canRenderVideo && state.hasVideo,
+                                    ) { onDismiss(); action() }
+                                }
                             }
                             onOpenMedia?.let { action ->
-                                ActionRow(
-                                    icon = ZivPlaybackIcon.FOLDER,
-                                    label = stringResource(R.string.player_open_media),
-                                    enabled = true,
-                                ) { onDismiss(); action() }
+                                add {
+                                    ActionRow(
+                                        icon = ZivPlaybackIcon.FOLDER,
+                                        label = stringResource(R.string.player_open_media),
+                                        enabled = true,
+                                    ) { onDismiss(); action() }
+                                }
                             }
                             onStop?.let { action ->
-                                ActionRow(
-                                    icon = ZivPlaybackIcon.CLOSE,
-                                    label = stringResource(R.string.player_stop),
-                                    enabled = state.canStop,
-                                ) { onDismiss(); action() }
+                                add {
+                                    ActionRow(
+                                        icon = ZivPlaybackIcon.CLOSE,
+                                        label = stringResource(R.string.player_stop),
+                                        enabled = state.canStop,
+                                    ) { onDismiss(); action() }
+                                }
+                            }
+                        }
+                        if (actionRows.isNotEmpty()) {
+                            PlayerMenuCard {
+                                actionRows.forEachIndexed { index, row ->
+                                    if (index > 0) PlayerMenuDivider()
+                                    row()
+                                }
                             }
                         }
 
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(ZivShapes.Small)
+                                .clip(MenuCardShape)
                                 .background(Color.White.copy(alpha = 0.04f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .border(MenuBorderWidth, MenuBorderColor, MenuCardShape)
+                                .padding(horizontal = CardPaddingHorizontal, vertical = 10.dp),
                         ) {
                             ZivPlaybackText(
                                 stringResource(R.string.player_gesture_help),
@@ -323,22 +370,22 @@ fun PlayerQuickMenu(
                     }
                     PlayerQuickPage.SPEED -> {
                         listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f).chunked(3).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GridSpacing)) {
                                 row.forEach { speed ->
                                     val active = state.playbackSpeed == speed
                                     val interaction = remember { MutableInteractionSource() }
                                     Box(
                                         Modifier
                                             .weight(1f)
-                                            .height(52.dp)
+                                            .height(50.dp)
                                             .zivPressScale(interaction, pressedScale = 0.95f, enabled = state.canSetSpeed)
                                             .semantics { selected = active }
-                                            .clip(ZivShapes.Small)
-                                            .background(if (active) Color(0x3652B9FF) else Color.White.copy(alpha = 0.06f))
+                                            .clip(MenuCardShape)
+                                            .background(if (active) MenuActiveSurfaceColor else MenuSurfaceColor)
                                             .border(
-                                                1.dp,
-                                                if (active) Color(0x8852B9FF) else Color.White.copy(alpha = 0.06f),
-                                                ZivShapes.Small,
+                                                MenuBorderWidth,
+                                                if (active) MenuActiveBorderColor else MenuBorderColor,
+                                                MenuCardShape,
                                             )
                                             .clickable(
                                                 interactionSource = interaction,
@@ -353,16 +400,37 @@ fun PlayerQuickMenu(
                                 }
                             }
                         }
-                        ZivPlaybackText(stringResource(R.string.player_speed_temporary_hint), Modifier.padding(top = 12.dp), secondary = true, compact = true, maxLines = 3)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(MenuCardShape)
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .border(MenuBorderWidth, MenuBorderColor, MenuCardShape)
+                                .padding(horizontal = CardPaddingHorizontal, vertical = 10.dp),
+                        ) {
+                            ZivPlaybackText(
+                                stringResource(R.string.player_speed_temporary_hint),
+                                secondary = true,
+                                compact = true,
+                                maxLines = 3,
+                            )
+                        }
                     }
                     PlayerQuickPage.AUDIO, PlayerQuickPage.SUBTITLE -> {
                         val kind = if (displayedPage == PlayerQuickPage.AUDIO) PlayerTrackKind.AUDIO else PlayerTrackKind.SUBTITLE
                         val tracks = state.tracks.filter { it.kind == kind }
-                        if (tracks.isEmpty()) ZivPlaybackText(stringResource(R.string.player_no_tracks), Modifier.padding(12.dp), secondary = true)
+                        if (tracks.isEmpty()) {
+                            PlayerMenuCard {
+                                ZivPlaybackText(
+                                    stringResource(R.string.player_no_tracks),
+                                    Modifier.fillMaxWidth().padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
+                                    secondary = true,
+                                )
+                            }
+                        }
                         if (kind == PlayerTrackKind.SUBTITLE) ChoiceRow(stringResource(R.string.player_subtitles_off), tracks.none { it.selected }, state.canSelectTracks) { onSelectTrack(kind, null) }
                         tracks.forEach { track -> ChoiceRow(track.label, track.selected, state.canSelectTracks) { onSelectTrack(kind, track.id) } }
                         if (kind == PlayerTrackKind.AUDIO && onAudioDelayChange != null) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
                             QuickDelayAdjuster(
                                 title = stringResource(R.string.player_audio_delay),
                                 valueMs = audioDelayMs,
@@ -373,19 +441,19 @@ fun PlayerQuickMenu(
                             )
                         }
                         if (kind == PlayerTrackKind.SUBTITLE) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(ZivShapes.Medium)
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium),
-                            ) {
+                            PlayerMenuCard {
                                 ActionRow(ZivPlaybackIcon.FOLDER, stringResource(R.string.player_open_subtitle), state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
                             }
-                            state.subtitleMessage?.let { ZivPlaybackText(it, Modifier.padding(12.dp), secondary = true) }
+                            state.subtitleMessage?.let { message ->
+                                PlayerMenuCard {
+                                    ZivPlaybackText(
+                                        message,
+                                        Modifier.fillMaxWidth().padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
+                                        secondary = true,
+                                    )
+                                }
+                            }
                             if (onSubtitleDelayChange != null) {
-                                Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
                                 QuickDelayAdjuster(
                                     title = stringResource(R.string.player_subtitle_delay),
                                     valueMs = subtitleDelayMs,
@@ -400,92 +468,100 @@ fun PlayerQuickMenu(
                     PlayerQuickPage.VIDEO -> {
                         videoOptions.forEach { option -> ChoiceRow(option.label, option.selected) { onVideoOptionSelected(option.id) } }
                         if (onVideoTransformChange != null) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(ZivShapes.Medium)
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                ZivPlaybackText(stringResource(R.string.player_aspect_ratio))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(
-                                        VideoAspectOverride.ORIGINAL to stringResource(R.string.player_aspect_original),
-                                        VideoAspectOverride.RATIO_16_9 to "16:9",
-                                        VideoAspectOverride.RATIO_4_3 to "4:3",
-                                        VideoAspectOverride.RATIO_21_9 to "21:9",
-                                    ).forEach { (aspect, label) ->
-                                        val active = videoTransform.aspectOverride == aspect
-                                        val pillInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            Modifier
-                                                .weight(1f)
-                                                .height(40.dp)
-                                                .zivPressScale(pillInteraction, pressedScale = 0.94f)
-                                                .clip(ZivShapes.Small)
-                                                .background(if (active) Color(0x3652B9FF) else Color.White.copy(alpha = 0.08f))
-                                                .then(if (active) Modifier.border(1.dp, Color(0x8852B9FF), ZivShapes.Small) else Modifier)
-                                                .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
-                                                    onVideoTransformChange(videoTransform.copy(aspectOverride = aspect))
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            ZivPlaybackText(label, compact = true, maxLines = 1)
+                            PlayerMenuCard {
+                                Column(
+                                    Modifier.padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ZivPlaybackText(stringResource(R.string.player_aspect_ratio))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(
+                                            VideoAspectOverride.ORIGINAL to stringResource(R.string.player_aspect_original),
+                                            VideoAspectOverride.RATIO_16_9 to "16:9",
+                                            VideoAspectOverride.RATIO_4_3 to "4:3",
+                                            VideoAspectOverride.RATIO_21_9 to "21:9",
+                                        ).forEach { (aspect, label) ->
+                                            val active = videoTransform.aspectOverride == aspect
+                                            val pillInteraction = remember { MutableInteractionSource() }
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .height(36.dp)
+                                                    .zivPressScale(pillInteraction, pressedScale = 0.94f)
+                                                    .clip(MenuPillShape)
+                                                    .background(if (active) MenuActiveSurfaceColor else Color.White.copy(alpha = 0.08f))
+                                                    .border(
+                                                        MenuBorderWidth,
+                                                        if (active) MenuActiveBorderColor else MenuBorderColor,
+                                                        MenuPillShape,
+                                                    )
+                                                    .clickable(interactionSource = pillInteraction, indication = null, role = Role.RadioButton) {
+                                                        onVideoTransformChange(videoTransform.copy(aspectOverride = aspect))
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                ZivPlaybackText(label, compact = true, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }
                             }
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(ZivShapes.Medium)
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    ZivPlaybackText(stringResource(R.string.player_video_transform), Modifier.weight(1f))
-                                    ZivPlaybackText(
-                                        stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom)),
-                                        secondary = videoTransform.isDefault,
-                                        compact = true,
-                                    )
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    QuickTile(
-                                        icon = ZivPlaybackIcon.ROTATE_CW,
-                                        label = stringResource(R.string.player_rotate_video),
-                                        subtitle = "${videoTransform.rotationDegrees.toInt()}°",
-                                        modifier = Modifier.weight(1f),
-                                    ) { onVideoTransformChange(videoTransform.rotateClockwise()) }
-                                    QuickTile(
-                                        icon = ZivPlaybackIcon.FLIP_H,
-                                        label = stringResource(R.string.player_flip_horizontal),
-                                        subtitle = if (videoTransform.flipHorizontal) "ON" else null,
-                                        modifier = Modifier.weight(1f),
-                                    ) { onVideoTransformChange(videoTransform.toggleFlipHorizontal()) }
-                                    QuickTile(
-                                        icon = ZivPlaybackIcon.FLIP_V,
-                                        label = stringResource(R.string.player_flip_vertical),
-                                        subtitle = if (videoTransform.flipVertical) "ON" else null,
-                                        modifier = Modifier.weight(1f),
-                                    ) { onVideoTransformChange(videoTransform.toggleFlipVertical()) }
-                                }
-                                if (!videoTransform.isDefault) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(40.dp)
-                                            .clip(ZivShapes.Capsule)
-                                            .background(Color.White.copy(alpha = 0.10f))
-                                            .clickable(role = Role.Button) { onVideoTransformChange(VideoTransformState()) },
-                                        contentAlignment = Alignment.Center,
+                            PlayerMenuCard {
+                                Column(
+                                    Modifier.padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        ZivPlaybackText(stringResource(R.string.player_video_transform), Modifier.weight(1f))
+                                        ZivPlaybackText(
+                                            stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom)),
+                                            secondary = videoTransform.isDefault,
+                                            compact = true,
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(GridSpacing),
                                     ) {
-                                        ZivPlaybackText(stringResource(R.string.player_transform_reset), compact = true)
+                                        QuickTile(
+                                            icon = ZivPlaybackIcon.ROTATE_CW,
+                                            label = stringResource(R.string.player_rotate_video),
+                                            subtitle = "${videoTransform.rotationDegrees.toInt()}°",
+                                            active = videoTransform.rotationQuarterTurns != 0,
+                                            modifier = Modifier.weight(1f).testTag("player_quick_tile_rotate"),
+                                        ) { onVideoTransformChange(videoTransform.rotateClockwise()) }
+                                        QuickTile(
+                                            icon = ZivPlaybackIcon.FLIP_H,
+                                            label = stringResource(R.string.player_flip_horizontal),
+                                            subtitle = if (videoTransform.flipHorizontal) "ON" else null,
+                                            active = videoTransform.flipHorizontal,
+                                            modifier = Modifier.weight(1f).testTag("player_quick_tile_flip_h"),
+                                        ) { onVideoTransformChange(videoTransform.toggleFlipHorizontal()) }
+                                        QuickTile(
+                                            icon = ZivPlaybackIcon.FLIP_V,
+                                            label = stringResource(R.string.player_flip_vertical),
+                                            subtitle = if (videoTransform.flipVertical) "ON" else null,
+                                            active = videoTransform.flipVertical,
+                                            modifier = Modifier.weight(1f).testTag("player_quick_tile_flip_v"),
+                                        ) { onVideoTransformChange(videoTransform.toggleFlipVertical()) }
+                                    }
+                                    if (!videoTransform.isDefault) {
+                                        val resetInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(36.dp)
+                                                .zivPressScale(resetInteraction, pressedScale = 0.96f)
+                                                .clip(MenuPillShape)
+                                                .background(Color.White.copy(alpha = 0.08f))
+                                                .border(MenuBorderWidth, MenuBorderColor, MenuPillShape)
+                                                .clickable(interactionSource = resetInteraction, indication = null, role = Role.Button) {
+                                                    onVideoTransformChange(VideoTransformState())
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            ZivPlaybackText(stringResource(R.string.player_transform_reset), compact = true)
+                                        }
                                     }
                                 }
                             }
@@ -512,32 +588,83 @@ fun PlayerQuickMenu(
 }
 
 @Composable
+internal fun PlayerMenuCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(MenuCardShape)
+            .background(MenuSurfaceColor)
+            .border(MenuBorderWidth, MenuBorderColor, MenuCardShape),
+        content = content,
+    )
+}
+
+@Composable
+internal fun PlayerMenuDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CardPaddingHorizontal)
+            .height(0.6.dp)
+            .background(MenuDividerColor),
+    )
+}
+
+@Composable
 private fun QuickTile(
     icon: ZivPlaybackIcon,
     label: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    active: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
+            .fillMaxHeight()
+            .heightIn(min = 84.dp)
             .zivPressScale(interaction, pressedScale = 0.95f, enabled = enabled)
-            .clip(ZivShapes.Medium)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
+            .clip(MenuCardShape)
+            .background(if (active) MenuActiveSurfaceColor else MenuSurfaceColor)
+            .border(MenuBorderWidth, if (active) MenuActiveBorderColor else MenuBorderColor, MenuCardShape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            ZivPlaybackGlyph(icon, Modifier.size(22.dp), enabled)
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            ZivPlaybackGlyph(icon, Modifier.size(21.dp), enabled)
         }
-        ZivPlaybackText(label, Modifier.padding(horizontal = 2.dp), secondary = !enabled, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        BasicText(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                color = if (enabled) Color.White else Color(0xFFB6B9C2),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            ),
+        )
         if (subtitle != null) {
-            ZivPlaybackText(subtitle, secondary = true, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(2.dp))
+            BasicText(
+                text = subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = if (active) Color(0xFF7AD2FF) else Color(0xFF9EA6B4),
+                    fontSize = 11.sp,
+                    fontFeatureSettings = "tnum",
+                    textAlign = TextAlign.Center,
+                ),
+            )
         }
     }
 }
@@ -554,10 +681,9 @@ private fun ActionRow(
         Modifier
             .fillMaxWidth()
             .zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled)
-            .clip(ZivShapes.Small)
-            .heightIn(min = 50.dp)
+            .heightIn(min = 48.dp)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = CardPaddingHorizontal, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -572,14 +698,14 @@ private fun ChoiceRow(label: String, checked: Boolean, enabled: Boolean = true, 
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 50.dp)
             .zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled)
             .semantics { selected = checked }
-            .clip(ZivShapes.Small)
-            .background(if (checked) Color(0x2852B9FF) else Color.White.copy(alpha = 0.04f))
-            .then(if (checked) Modifier.border(1.dp, Color(0x6652B9FF), ZivShapes.Small) else Modifier)
+            .clip(MenuCardShape)
+            .background(if (checked) MenuActiveSurfaceColor else MenuSurfaceColor)
+            .border(MenuBorderWidth, if (checked) MenuActiveBorderColor else MenuBorderColor, MenuCardShape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ZivPlaybackText(label, Modifier.weight(1f), secondary = !enabled, maxLines = 3)
@@ -598,39 +724,37 @@ private fun QuickDelayAdjuster(
 ) {
     val valueText = if (valueMs > 0) "+$valueMs ms" else "$valueMs ms"
     val coarseLabel = if (coarseStep >= 1000) "${coarseStep / 1000}s" else "$coarseStep"
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(ZivShapes.Medium)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), ZivShapes.Medium)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ZivPlaybackText(title, Modifier.weight(1f))
-            ZivPlaybackText(valueText, secondary = true, compact = true)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "−$coarseLabel" to (valueMs - coarseStep).coerceIn(range),
-                "−$fineStep" to (valueMs - fineStep).coerceIn(range),
-                stringResource(R.string.player_delay_reset) to 0,
-                "+$fineStep" to (valueMs + fineStep).coerceIn(range),
-                "+$coarseLabel" to (valueMs + coarseStep).coerceIn(range),
-            ).forEach { (label, target) ->
-                val interaction = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .zivPressScale(interaction, pressedScale = 0.93f)
-                        .clip(ZivShapes.Capsule)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onChange(target) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ZivPlaybackText(label, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+    PlayerMenuCard {
+        Column(
+            Modifier.padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ZivPlaybackText(title, Modifier.weight(1f))
+                ZivPlaybackText(valueText, secondary = true, compact = true)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "−$coarseLabel" to (valueMs - coarseStep).coerceIn(range),
+                    "−$fineStep" to (valueMs - fineStep).coerceIn(range),
+                    stringResource(R.string.player_delay_reset) to 0,
+                    "+$fineStep" to (valueMs + fineStep).coerceIn(range),
+                    "+$coarseLabel" to (valueMs + coarseStep).coerceIn(range),
+                ).forEach { (label, target) ->
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .zivPressScale(interaction, pressedScale = 0.93f)
+                            .clip(MenuPillShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(MenuBorderWidth, MenuBorderColor, MenuPillShape)
+                            .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onChange(target) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ZivPlaybackText(label, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }

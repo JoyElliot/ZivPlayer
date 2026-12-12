@@ -18,9 +18,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** A thin video timeline with a full 48 dp touch target and accessible adjustment. */
+/** A thin video timeline with a full touch target (48 dp by default) and accessible adjustment. */
 @Composable
 fun ZivPlaybackSlider(
     value: Float,
@@ -34,6 +35,7 @@ fun ZivPlaybackSlider(
     trackColor: Color = Color.White,
     activeColor: Color = MiuixTheme.colorScheme.primary,
     onDragValueChange: (Float) -> Unit = {},
+    barHeight: Dp = 48.dp,
 ) {
     val position by rememberUpdatedState(value.coerceIn(0f, 1f))
     val change by rememberUpdatedState(onValueChange)
@@ -43,7 +45,7 @@ fun ZivPlaybackSlider(
     var dragging by remember { mutableStateOf(false) }
     val emphasis by animateFloatAsState(if (dragging) 1f else 0f,
         spring(dampingRatio = 1f, stiffness = 600f), label = "timeline emphasis")
-    Canvas(modifier.height(48.dp).semantics {
+    Canvas(modifier.height(barHeight).semantics {
         contentDescription = description
         progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
         if (!enabled) disabled() else setProgress { next -> change(next.coerceIn(0f, 1f)); finish(); true }

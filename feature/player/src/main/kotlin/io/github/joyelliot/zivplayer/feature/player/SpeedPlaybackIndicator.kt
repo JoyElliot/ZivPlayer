@@ -111,7 +111,7 @@ internal fun PlayerSpeedOverlay(
     var wasVisible by remember { mutableStateOf(false) }
     LaunchedEffect(display != null, display?.holding, avoidTopBar) {
         if (display != null) {
-            val target = if (avoidTopBar && !display.holding) 66.dp else PlayerTopHudTopPadding
+            val target = if (avoidTopBar && !display.holding) 54.dp else PlayerTopHudTopPadding
             if (!wasVisible) {
                 topOffset.snapTo(target)
                 wasVisible = true

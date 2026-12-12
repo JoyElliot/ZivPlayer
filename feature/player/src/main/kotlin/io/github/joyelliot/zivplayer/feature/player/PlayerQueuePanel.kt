@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -36,26 +35,42 @@ fun PlayerQueuePanel(
         stringResource(R.string.player_close_queue),
         onDismiss,
         insets = contentInsets,
-    ) {
-        if (state.queue.isEmpty()) ZivPlaybackText(stringResource(R.string.player_queue_empty), Modifier.padding(12.dp), secondary = true)
+    ) { bottomPadding ->
         val selected = state.queue.indexOfFirst { it.selected }.coerceAtLeast(0)
         val scroll = rememberLazyListState(selected)
         LaunchedEffect(selected) { if (state.queue.isNotEmpty()) scroll.animateScrollToItem(selected) }
-        LazyColumn(Modifier.weight(1f).padding(top = 8.dp), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            state = scroll,
+            contentPadding = PaddingValues(start = MenuHorizontalPadding, end = MenuHorizontalPadding, top = 10.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(GridSpacing),
+        ) {
+            if (state.queue.isEmpty()) {
+                item(key = "queue_empty") {
+                    PlayerMenuCard {
+                        ZivPlaybackText(
+                            stringResource(R.string.player_queue_empty),
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            secondary = true,
+                        )
+                    }
+                }
+            }
             items(state.queue, key = { it.index }) { item ->
                 val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .animateItem()
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
+                        .heightIn(min = 52.dp)
                         .zivPressScale(interaction, pressedScale = 0.98f, enabled = state.canSelectQueueItem)
                         .semantics { this.selected = item.selected }
-                        .clip(ZivShapes.Small)
-                        .background(if (item.selected) Color(0x2852B9FF) else Color.White.copy(alpha = 0.04f))
-                        .then(
-                            if (item.selected) Modifier.border(1.dp, Color(0x6652B9FF), ZivShapes.Small)
-                            else Modifier,
+                        .clip(MenuCardShape)
+                        .background(if (item.selected) MenuActiveSurfaceColor else MenuSurfaceColor)
+                        .border(
+                            MenuBorderWidth,
+                            if (item.selected) MenuActiveBorderColor else MenuBorderColor,
+                            MenuCardShape,
                         )
                         .clickable(
                             interactionSource = interaction,
@@ -63,7 +78,7 @@ fun PlayerQueuePanel(
                             enabled = state.canSelectQueueItem,
                             role = Role.RadioButton,
                         ) { onSelect(item.index); onDismiss() }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = CardPaddingHorizontal, vertical = CardPaddingVertical),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ZivPlaybackText("${item.index + 1}", Modifier.width(28.dp), secondary = true, compact = true)
