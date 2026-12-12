@@ -18,7 +18,10 @@ import io.github.joyelliot.zivplayer.core.model.Milliseconds
 
 @Entity(
     tableName = "recent_media",
-    indices = [Index(value = ["source_uri"], unique = true)],
+    indices = [
+        Index(value = ["source_uri"], unique = true),
+        Index(value = ["visible_in_history", "last_opened_at_epoch_ms"]),
+    ],
 )
 internal data class RecentMediaEntity(
     @PrimaryKey

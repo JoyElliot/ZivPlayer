@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import java.io.File
 import java.security.MessageDigest
@@ -130,7 +131,11 @@ object MediaPreviewLoader {
                     retriever.setDataSource(context, uri)
                     if (!isActive()) return@run null
                     if (audio) retriever.embeddedPicture?.let(::decodeCover)
-                    else retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, EDGE, EDGE)
+                    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, EDGE, EDGE)
+                    } else {
+                        retriever.getFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let(::scaleDown)
+                    }
                 } finally {
                     activeRetriever.getAndSet(null)?.let { runCatching { it.release() } }
                 }
@@ -155,10 +160,18 @@ object MediaPreviewLoader {
         }
         options.inJustDecodeBounds = false
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-        val scale = EDGE.toFloat() / maxOf(decoded.width, decoded.height)
-        if (scale >= 1f) return decoded
-        return Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1), true).also { if (it !== decoded) decoded.recycle() }
+        return scaleDown(decoded)
+    }
+
+    private fun scaleDown(bitmap: Bitmap): Bitmap {
+        val scale = EDGE.toFloat() / maxOf(bitmap.width, bitmap.height)
+        if (scale >= 1f) return bitmap
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true,
+        ).also { if (it !== bitmap) bitmap.recycle() }
     }
 
     private fun trim(directory: File) {

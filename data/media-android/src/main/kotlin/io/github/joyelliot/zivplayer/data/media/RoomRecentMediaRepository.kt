@@ -2,8 +2,6 @@
 
 package io.github.joyelliot.zivplayer.data.media
 
-import android.content.Context
-import androidx.room.Room
 import androidx.room.withTransaction
 import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.MediaRecord
@@ -15,7 +13,6 @@ import io.github.joyelliot.zivplayer.core.model.MediaId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.Closeable
-import java.util.UUID
 
 class RoomRecentMediaRepository internal constructor(
     private val database: ZivMediaDatabase,
@@ -73,18 +70,5 @@ class RoomRecentMediaRepository internal constructor(
 
     override fun close() {
         database.close()
-    }
-
-    companion object {
-        private const val DATABASE_NAME = "zivplayer-media.db"
-
-        fun create(context: Context): RoomRecentMediaRepository = RoomRecentMediaRepository(
-            database = Room.databaseBuilder(
-                context.applicationContext,
-                ZivMediaDatabase::class.java,
-                DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build(),
-            idFactory = { MediaId(UUID.randomUUID().toString()) },
-        )
     }
 }

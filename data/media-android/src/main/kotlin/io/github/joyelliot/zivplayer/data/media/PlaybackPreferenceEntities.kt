@@ -6,6 +6,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
@@ -37,9 +38,13 @@ internal data class TrackChoiceEntity(
     }
 }
 
-@Entity(tableName = "media_external_subtitles", primaryKeys = ["media_id", "resource_id"],
+@Entity(
+    tableName = "media_external_subtitles",
+    primaryKeys = ["media_id", "resource_id"],
+    indices = [Index(value = ["resource_id"])],
     foreignKeys = [ForeignKey(entity = RecentMediaEntity::class,
-        parentColumns = ["media_id"], childColumns = ["media_id"], onDelete = ForeignKey.CASCADE)])
+        parentColumns = ["media_id"], childColumns = ["media_id"], onDelete = ForeignKey.CASCADE)],
+)
 internal data class ExternalSubtitleEntity(
     @ColumnInfo(name = "media_id") val mediaId: String,
     @ColumnInfo(name = "resource_id") val resourceId: String,

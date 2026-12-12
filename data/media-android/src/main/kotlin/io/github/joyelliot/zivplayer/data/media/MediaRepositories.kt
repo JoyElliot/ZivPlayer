@@ -14,7 +14,7 @@ import java.util.UUID
 class MediaRepositories(context: Context, databaseName: String = "zivplayer-media.db") : Closeable {
     val documentOperations = kotlinx.coroutines.sync.Mutex()
     internal val database = Room.databaseBuilder(context.applicationContext,
-        ZivMediaDatabase::class.java, databaseName).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        ZivMediaDatabase::class.java, databaseName).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     val recent = RoomRecentMediaRepository(database) { MediaId(UUID.randomUUID().toString()) }
     val library = RoomMediaLibraryRepository(database)
     val playbackPreferences = RoomMediaPlaybackPreferencesRepository(database)
@@ -51,5 +51,12 @@ internal val MIGRATION_1_2: Migration = object : Migration(1, 2) {
 internal val MIGRATION_2_3: Migration = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE recent_media ADD COLUMN visible_in_history INTEGER NOT NULL DEFAULT 1")
+    }
+}
+
+internal val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_recent_media_visible_in_history_last_opened_at_epoch_ms ON recent_media(visible_in_history, last_opened_at_epoch_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_media_external_subtitles_resource_id ON media_external_subtitles(resource_id)")
     }
 }
