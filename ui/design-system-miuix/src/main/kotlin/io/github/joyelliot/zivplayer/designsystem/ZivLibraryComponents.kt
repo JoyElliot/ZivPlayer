@@ -105,6 +105,7 @@ fun ZivLibraryChip(label: String, selected: Boolean = false, onClick: () -> Unit
 }
 
 val ZivLibraryRowGutter = 16.dp
+private val LibraryRowShape = ZivSmoothRoundedShape(20.dp)
 
 class ZivLibraryRowAnchor {
     var coordinates: LayoutCoordinates? = null
@@ -145,7 +146,7 @@ fun ZivLibraryRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = ZivSmoothRoundedShape(20.dp)
+    val shape = LibraryRowShape
     val interaction = remember { MutableInteractionSource() }
     val anchor = if (leading != null) remember { ZivLibraryRowAnchor() } else null
     val expansion = LocalZivLibraryRowExpansion.current?.takeIf { it.source === anchor }

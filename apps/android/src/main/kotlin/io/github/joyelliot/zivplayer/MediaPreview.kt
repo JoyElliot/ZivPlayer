@@ -43,12 +43,14 @@ internal fun RecentMediaUiItem.previewRequest(): MediaPreviewRequest? = sourceUr
 @Composable
 internal fun rememberMediaPreview(request: MediaPreviewRequest?, active: Boolean = true): Bitmap? {
     val context = LocalContext.current.applicationContext
-    return key(request, active) {
-        val bitmap by produceState(request?.let(MediaPreviewLoader::peek)) {
-            if (request != null && active) value = MediaPreviewLoader.load(context, request)
+    var bitmap by remember(request) { mutableStateOf(request?.let(MediaPreviewLoader::peek)) }
+    LaunchedEffect(request, active) {
+        if (request != null && active) {
+            val loaded = MediaPreviewLoader.load(context, request)
+            if (loaded != null) bitmap = loaded
         }
-        bitmap
     }
+    return bitmap
 }
 
 @Composable
@@ -88,20 +90,42 @@ internal fun MediaPreview(
         bitmap,
         request?.audio == true,
         sizedModifier.onGloballyPositioned { slot.coordinates = it },
+        clip = !fill,
     )
 }
 
 private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }
 
+private val PreviewThumbnailShape = ZivSmoothRoundedShape(13.dp)
+
 @Composable
-internal fun PreviewImage(bitmap: Bitmap?, audio: Boolean, modifier: Modifier = Modifier) {
-    val shape = ZivSmoothRoundedShape(13.dp)
+internal fun PreviewImage(
+    bitmap: Bitmap?,
+    audio: Boolean,
+    modifier: Modifier = Modifier,
+    clip: Boolean = true,
+) {
+    val clipped = if (clip) modifier.clip(PreviewThumbnailShape) else modifier
+    val initiallyPresent = remember { bitmap != null }
+    if (initiallyPresent && bitmap != null) {
+        Box(clipped) {
+            Image(
+                bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .testTag(if (audio) "audio_cover" else "video_preview"),
+            )
+        }
+        return
+    }
     val imageAlpha by animateFloatAsState(
         targetValue = if (bitmap != null) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = tween(160),
         label = "preview_crossfade",
     )
-    Box(modifier.clip(shape)) {
+    Box(clipped) {
         if (bitmap == null || imageAlpha < 0.99f) {
             Canvas(Modifier.matchParentSize().testTag("media_preview_placeholder")) {
                 drawArtworkPlaceholder(audio, size)

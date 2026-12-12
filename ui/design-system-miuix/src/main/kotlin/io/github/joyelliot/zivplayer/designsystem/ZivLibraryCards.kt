@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private val ContinueWatchingCardShape = ZivSmoothRoundedShape(18.dp)
+private val VideoGridCardShape = ZivSmoothRoundedShape(20.dp)
+
 @Composable
 fun ZivSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -173,7 +176,7 @@ fun ZivContinueWatchingCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val cardShape = ZivSmoothRoundedShape(18.dp)
+    val cardShape = ContinueWatchingCardShape
     Row(
         modifier
             .width(236.dp)
@@ -236,7 +239,7 @@ fun ZivVideoGridCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val cardShape = ZivSmoothRoundedShape(20.dp)
+    val cardShape = VideoGridCardShape
     Column(
         modifier
             .zivPressScale(interaction, pressedScale = 0.97f, enabled = enabled)

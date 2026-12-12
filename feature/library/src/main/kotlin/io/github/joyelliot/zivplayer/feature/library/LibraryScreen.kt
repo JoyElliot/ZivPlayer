@@ -5,6 +5,7 @@ package io.github.joyelliot.zivplayer.feature.library
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -18,7 +19,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -48,6 +51,7 @@ enum class LibraryMediaKind { VIDEO, AUDIO }
 private enum class Sort { NAME, MODIFIED, SIZE }
 private enum class Menu { HOME, SORT, MANAGE, MEDIA, MEDIA_INFO, FOLDER }
 private const val MAX_LIBRARY_QUEUE_ITEMS = 500
+private const val SYNC_PROJECTION_LIMIT = 2_500
 private enum class HeaderMode { NORMAL, SEARCH, SELECTION }
 private data class LibrarySnapshot(val request: Any, val media: List<LibraryMedia>, val directories: List<LibraryDirectory>)
 private data class LibraryNavTarget(val browseMedia: Boolean, val folderId: String?, val path: String)
@@ -124,73 +128,28 @@ fun LibraryScreen(
         if (foldersLoaded && selectedFolderId != null && selectedFolder == null) backToFolders()
     }
     val request = remember(media, folders, search, filter, sort, sortDescending, selectedFolderId, selectedPath, mediaKind) { Any() }
-    val projection by produceState<LibrarySnapshot?>(null, request) {
-        value = withContext(Dispatchers.Default) {
-            val query = search.trim()
-            val rootNames = folders.associate { it.id to it.name }
-            val selected = media.filter { item ->
-                (mediaKind == null || MediaFileClassifier.isAudio(item.title, item.mimeType) == (mediaKind == LibraryMediaKind.AUDIO)) &&
-                    (selectedFolderId == null || (item.folderId == selectedFolderId && item.directoryPath() == selectedPath)) &&
-                    (if (filter == Filter.HIDDEN) item.hidden else !item.hidden) &&
-                    (query.isBlank() || item.title.contains(query, true) || item.relativePath.contains(query, true) || rootNames[item.folderId]?.contains(query, true) == true) &&
-                    when (filter) {
-                        Filter.VIDEO -> !MediaFileClassifier.isAudio(item.title, item.mimeType)
-                        Filter.AUDIO -> MediaFileClassifier.isAudio(item.title, item.mimeType)
-                        Filter.FAVORITES -> item.favorite
-                        else -> true
-                    }
+    val syncProjection = remember(request) {
+        if (media.size <= SYNC_PROJECTION_LIMIT) {
+            computeLibrarySnapshot(request, folders, media, search, filter, sort, sortDescending, selectedFolderId, selectedPath, mediaKind)
+        } else {
+            null
+        }
+    }
+    val asyncProjection by produceState<LibrarySnapshot?>(null, request, syncProjection == null) {
+        if (syncProjection == null) {
+            value = withContext(Dispatchers.Default) {
+                computeLibrarySnapshot(request, folders, media, search, filter, sort, sortDescending, selectedFolderId, selectedPath, mediaKind)
             }
-            val shown = when (sort) {
-                Sort.NAME -> selected.sortedWith(
-                    if (sortDescending) compareByDescending<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenByDescending { it.relativePath }.thenBy { it.sourceUri.value }
-                    else compareBy<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.relativePath }.thenBy { it.sourceUri.value },
-                )
-                Sort.MODIFIED -> selected.sortedWith(
-                    if (sortDescending) compareBy<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value }
-                    else compareByDescending<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value },
-                )
-                Sort.SIZE -> selected.sortedWith(
-                    if (sortDescending) compareBy<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value }
-                    else compareByDescending<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value },
-                )
-            }
-            val grouped = libraryDirectories(folders, shown)
-            // Empty SAF grants remain reachable, so failed or unscanned folders can be repaired.
-            val indexedRoots = shown.mapTo(hashSetOf()) { it.folderId }
-            val empty = folders.filter {
-                it.id != MEDIASTORE_FOLDER_ID && it.id !in indexedRoots &&
-                    (search.isBlank() || it.name.contains(search.trim(), true))
-            }.map { LibraryDirectory(it, "", emptyList()) }
-            val all = grouped + empty
-            val directories = when (sort) {
-                Sort.NAME -> all.sortedWith(
-                    if (sortDescending) compareByDescending<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key }
-                    else compareBy<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key },
-                )
-                Sort.MODIFIED -> all.sortedWith(
-                    if (sortDescending) compareBy<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key }
-                    else compareByDescending<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key },
-                )
-                Sort.SIZE -> all.sortedWith(
-                    if (sortDescending) compareBy<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key }
-                    else compareByDescending<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key },
-                )
-            }
-            LibrarySnapshot(request, shown, directories)
         }
     }
     // A result belongs to exactly one filter/index snapshot. Old rows cannot be played
     // during background recomputation after a query, hidden flag or directory changes.
-    val currentProjection = projection?.takeIf { it.request === request }
+    val currentProjection = syncProjection ?: asyncProjection?.takeIf { it.request === request }
     val shown = currentProjection?.media.orEmpty()
     val directories = currentProjection?.directories.orEmpty()
     val loading = !foldersLoaded || currentProjection == null
-    val listState = rememberLazyListState()
-    val scrollKey = listOf(selectedFolderId.orEmpty(), selectedPath, filter.name, search, sort.name, sortDescending.toString())
-    var previousScrollKey by rememberSaveable { mutableStateOf(scrollKey) }
-    LaunchedEffect(scrollKey) {
-        if (previousScrollKey != scrollKey) { listState.scrollToItem(0); previousScrollKey = scrollKey }
-    }
+    val foldersListState = rememberLazyListState()
+    val inPlaceFilterKey = listOf(filter.name, search, sort.name, sortDescending.toString())
     val selectedItems = remember(shown, selectedKeys) {
         if (selectedKeys.isEmpty()) emptyList() else shown.filter { itemKey(it) in selectedKeys }
     }
@@ -331,45 +290,6 @@ fun LibraryScreen(
                 }
             }
         }
-        AnimatedVisibility(
-            visible = browseMedia && !selectionMode,
-            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.90f, stiffness = 460f)),
-            exit = fadeOut(tween(130)) + shrinkVertically(tween(140)),
-        ) {
-            val playAllLabel = stringResource(R.string.library_play_all)
-            val folderPrefix = selectedFolder?.let { folder ->
-                if (selectedPath.isEmpty()) "${folder.name} · " else "${folder.name} › $selectedPath · "
-            }.orEmpty()
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, top = 0.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ZivLibraryText(
-                    text = folderPrefix + pluralStringResource(R.plurals.library_items, shown.size, shown.size),
-                    modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp),
-                    secondary = true,
-                    maxLines = 1,
-                )
-                if (mediaKind != LibraryMediaKind.AUDIO) {
-                    ZivLibraryIconButton(
-                        icon = if (gridMode) ZivPlaybackIcon.LIST else ZivPlaybackIcon.GRID,
-                        description = stringResource(if (gridMode) R.string.library_view_list else R.string.library_view_grid),
-                        onClick = { gridMode = !gridMode },
-                    )
-                }
-                ZivPlayAllButton(
-                    label = playAllLabel,
-                    enabled = shown.isNotEmpty(),
-                    onClick = {
-                        val (window, startIdx) = buildLibraryQueueWindow(shown, 0)
-                        onOpenQueue(window, startIdx)
-                    },
-                )
-            }
-        }
         var lastDirectories by remember { mutableStateOf<List<LibraryDirectory>>(emptyList()) }
         var lastShown by remember { mutableStateOf<List<LibraryMedia>>(emptyList()) }
         if (currentProjection != null) {
@@ -391,16 +311,16 @@ fun LibraryScreen(
                 val forward = targetState.browseMedia && !initialState.browseMedia
                 val backward = !targetState.browseMedia && initialState.browseMedia
                 val enter = when {
-                    forward -> fadeIn(tween(200)) + slideInHorizontally(spring(dampingRatio = 0.90f, stiffness = 440f)) { it / 10 }
-                    backward -> fadeIn(tween(200)) + slideInHorizontally(spring(dampingRatio = 0.90f, stiffness = 440f)) { -it / 10 }
-                    else -> fadeIn(tween(180))
+                    forward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 14 }
+                    backward -> fadeIn(tween(150)) + slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it / 14 }
+                    else -> fadeIn(tween(140))
                 }
                 val exit = when {
-                    forward -> fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 12 }
-                    backward -> fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { it / 10 }
-                    else -> fadeOut(tween(120))
+                    forward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { -it / 16 }
+                    backward -> fadeOut(tween(100)) + slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { it / 14 }
+                    else -> fadeOut(tween(90))
                 }
-                (enter togetherWith exit).using(SizeTransform(clip = false))
+                (enter togetherWith exit).using(null)
             },
             label = "library_content_transition",
         ) { target ->
@@ -408,9 +328,26 @@ fun LibraryScreen(
             if (isActiveTarget && loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ZivLoadingIndicator() }
             } else {
-                val branchListState = if (isActiveTarget) listState else rememberLazyListState()
+                val branchListState = if (!target.browseMedia) {
+                    foldersListState
+                } else {
+                    remember(target) { LazyListState() }
+                }
+                var appliedFilterKey by remember(target) { mutableStateOf(inPlaceFilterKey) }
+                LaunchedEffect(inPlaceFilterKey, isActiveTarget) {
+                    if (isActiveTarget && appliedFilterKey != inPlaceFilterKey) {
+                        branchListState.scrollToItem(0)
+                        appliedFilterKey = inPlaceFilterKey
+                    }
+                }
                 val branchDirectories = if (isActiveTarget) directories else lastDirectories
                 val branchShown = if (isActiveTarget) shown else lastShown
+                val branchFolder = remember(folders, target.folderId) {
+                    folders.firstOrNull { it.id == target.folderId }
+                }
+                val gridRows = remember(branchShown, useGrid) {
+                    if (useGrid) branchShown.chunked(2) else emptyList()
+                }
                 val listBottomPadding = if (selectionMode && target.browseMedia) 12.dp else bottomPadding + 16.dp
                 LazyColumn(
                     Modifier.fillMaxSize(),
@@ -418,11 +355,11 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(bottom = listBottomPadding),
                 ) {
                     if (!target.browseMedia) {
-                        if (isActiveTarget && showContinueWatching && onOpenRecent != null) {
+                        if (showContinueWatching && onOpenRecent != null) {
                             item(key = "continue_watching_section") {
                                 ContinueWatchingSection(
                                     items = continueWatching,
-                                    onOpenRecent = onOpenRecent,
+                                    onOpenRecent = { id -> if (isActiveTarget) onOpenRecent(id) },
                                     preview = recentPreview,
                                 )
                             }
@@ -445,7 +382,7 @@ fun LibraryScreen(
                                         searching = false
                                     }
                                 },
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                 enabled = isActiveTarget,
                             ) {
                                 ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_folder_actions, directory.name), {
@@ -481,151 +418,191 @@ fun LibraryScreen(
                                 },
                             )
                         }
-                    } else if (useGrid) {
-                        val rows = branchShown.chunked(2)
-                        items(rows, key = { pair -> pair.joinToString("|") { itemKey(it) } }) { pair ->
-                            Row(
-                                Modifier
-                                    .animateItem()
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                pair.forEach { item ->
-                                    val key = itemKey(item)
-                                    val isSelected = selectionMode && key in selectedKeys
-                                    val progress = watchProgress[item.sourceUri.value]
-                                    val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
-                                    val favBadge = if (item.favorite) "★" else null
-                                    val durationText = formatMediaDuration(item.durationMs ?: progress?.durationMs)
-                                    val resolutionBadge = formatResolutionBadge(item.videoWidth, item.videoHeight)
-                                    val detail = listOfNotNull(
-                                        favBadge,
-                                        ext,
-                                        item.sizeBytes?.let(::formatLibrarySize),
-                                    ).joinToString(" · ")
-                                    LibraryVideoGridCard(
-                                        item = item,
-                                        detail = detail,
-                                        durationText = durationText,
-                                        resolutionBadge = resolutionBadge,
-                                        watchProgress = progress?.fraction,
-                                        completed = progress?.completed == true,
-                                        selectionMode = selectionMode,
-                                        selected = isSelected,
-                                        enabled = isActiveTarget,
+                    } else {
+                        if (!selectionMode) {
+                            item(key = "media_toolbar") {
+                                val playAllLabel = stringResource(R.string.library_play_all)
+                                val folderPrefix = branchFolder?.let { folder ->
+                                    if (target.path.isEmpty()) "${folder.name} · " else "${folder.name} › ${target.path} · "
+                                }.orEmpty()
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 12.dp, top = 0.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    ZivLibraryText(
+                                        text = folderPrefix + pluralStringResource(R.plurals.library_items, branchShown.size, branchShown.size),
+                                        modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp),
+                                        secondary = true,
+                                        maxLines = 1,
+                                    )
+                                    if (mediaKind != LibraryMediaKind.AUDIO) {
+                                        ZivLibraryIconButton(
+                                            icon = if (gridMode) ZivPlaybackIcon.LIST else ZivPlaybackIcon.GRID,
+                                            description = stringResource(if (gridMode) R.string.library_view_list else R.string.library_view_grid),
+                                            onClick = { if (isActiveTarget) gridMode = !gridMode },
+                                            enabled = isActiveTarget,
+                                        )
+                                    }
+                                    ZivPlayAllButton(
+                                        label = playAllLabel,
+                                        enabled = isActiveTarget && branchShown.isNotEmpty(),
                                         onClick = {
-                                            if (!isActiveTarget) return@LibraryVideoGridCard
-                                            if (selectionMode) {
-                                                toggleSelection(item)
-                                            } else {
-                                                val idx = branchShown.indexOf(item).coerceAtLeast(0)
-                                                val (window, startIdx) = buildLibraryQueueWindow(branchShown, idx)
+                                            if (isActiveTarget && branchShown.isNotEmpty()) {
+                                                val (window, startIdx) = buildLibraryQueueWindow(branchShown, 0)
                                                 onOpenQueue(window, startIdx)
                                             }
                                         },
-                                        onLongClick = {
-                                            if (!isActiveTarget) return@LibraryVideoGridCard
-                                            selectionMode = true
-                                            selectedKeys = selectedKeys + key
-                                        },
-                                        onMore = { actionMedia = item; menu = Menu.MEDIA },
-                                        modifier = Modifier.weight(1f),
-                                        thumbnail = mediaThumbnail?.let { render -> { mod -> render(item, mod) } },
                                     )
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
-                        if (isActiveTarget && !loading && branchShown.isEmpty()) item {
-                            ZivEmptyState(
-                                icon = ZivPlaybackIcon.PLAY,
-                                message = stringResource(R.string.library_empty),
-                            )
-                        }
-                    } else {
-                        items(branchShown, key = { itemKey(it) }) { item ->
-                            val key = itemKey(item)
-                            val isSelected = selectionMode && key in selectedKeys
-                            val audio = MediaFileClassifier.isAudio(item.title, item.mimeType)
-                            val progress = watchProgress[item.sourceUri.value]
-                            val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
-                            val favBadge = if (item.favorite) "★" else null
-                            val durationText = formatMediaDuration(item.durationMs ?: progress?.durationMs)
-                            val resolutionBadge = if (!audio) formatResolutionBadge(item.videoWidth, item.videoHeight) else null
-                            val detail = listOfNotNull(
-                                favBadge,
-                                if (audio) durationText else resolutionBadge,
-                                ext,
-                                item.sizeBytes?.let(::formatLibrarySize),
-                                item.directoryPath().takeIf { it.isNotBlank() && target.folderId == null },
-                            ).joinToString(" · ")
-                            val leadingSlot: (@Composable () -> Unit)? = when {
-                                !audio && (mediaThumbnail != null || durationText != null || progress != null) -> ({
-                                    LibraryVideoThumbnail(
-                                        durationText = durationText,
-                                        watchProgress = progress?.fraction,
-                                        completed = progress?.completed == true,
-                                        modifier = Modifier.size(width = 88.dp, height = 50.dp),
-                                        selectionMode = selectionMode,
-                                        selected = isSelected,
-                                        thumbnail = mediaThumbnail?.let { render -> { mod -> render(item, mod) } }
-                                            ?: mediaPreview?.let { render -> { _ -> render(item) } },
-                                    )
-                                })
-                                mediaPreview != null -> ({
-                                    Box(Modifier.size(44.dp)) {
-                                        mediaPreview(item)
-                                        if (selectionMode) {
-                                            SelectionCheckBadge(isSelected, Modifier.align(Alignment.TopEnd).padding(2.dp))
+                        if (useGrid) {
+                            itemsIndexed(gridRows, key = { _, pair -> pair.joinToString("|") { itemKey(it) } }) { rowIdx, pair ->
+                                Row(
+                                    Modifier
+                                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    pair.forEachIndexed { colIdx, item ->
+                                        val key = itemKey(item)
+                                        val isSelected = selectionMode && key in selectedKeys
+                                        val progress = watchProgress[item.sourceUri.value]
+                                        val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
+                                        val favBadge = if (item.favorite) "★" else null
+                                        val durationText = formatMediaDuration(item.durationMs ?: progress?.durationMs)
+                                        val resolutionBadge = formatResolutionBadge(item.videoWidth, item.videoHeight)
+                                        val detail = listOfNotNull(
+                                            favBadge,
+                                            ext,
+                                            item.sizeBytes?.let(::formatLibrarySize),
+                                        ).joinToString(" · ")
+                                        LibraryVideoGridCard(
+                                            item = item,
+                                            detail = detail,
+                                            durationText = durationText,
+                                            resolutionBadge = resolutionBadge,
+                                            watchProgress = progress?.fraction,
+                                            completed = progress?.completed == true,
+                                            selectionMode = selectionMode,
+                                            selected = isSelected,
+                                            enabled = isActiveTarget,
+                                            onClick = {
+                                                if (!isActiveTarget) return@LibraryVideoGridCard
+                                                if (selectionMode) {
+                                                    toggleSelection(item)
+                                                } else {
+                                                    val idx = (rowIdx * 2 + colIdx).coerceIn(branchShown.indices)
+                                                    val (window, startIdx) = buildLibraryQueueWindow(branchShown, idx)
+                                                    onOpenQueue(window, startIdx)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (!isActiveTarget) return@LibraryVideoGridCard
+                                                selectionMode = true
+                                                selectedKeys = selectedKeys + key
+                                            },
+                                            onMore = { actionMedia = item; menu = Menu.MEDIA },
+                                            modifier = Modifier.weight(1f),
+                                            thumbnail = mediaThumbnail?.let { render -> { mod -> render(item, mod) } },
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                            if (isActiveTarget && !loading && branchShown.isEmpty()) item {
+                                ZivEmptyState(
+                                    icon = ZivPlaybackIcon.PLAY,
+                                    message = stringResource(R.string.library_empty),
+                                )
+                            }
+                        } else {
+                            itemsIndexed(branchShown, key = { _, item -> itemKey(item) }) { idx, item ->
+                                val key = itemKey(item)
+                                val isSelected = selectionMode && key in selectedKeys
+                                val audio = MediaFileClassifier.isAudio(item.title, item.mimeType)
+                                val progress = watchProgress[item.sourceUri.value]
+                                val ext = item.title.substringAfterLast('.', "").uppercase(Locale.US).takeIf { it.length in 2..5 }
+                                val favBadge = if (item.favorite) "★" else null
+                                val durationText = formatMediaDuration(item.durationMs ?: progress?.durationMs)
+                                val resolutionBadge = if (!audio) formatResolutionBadge(item.videoWidth, item.videoHeight) else null
+                                val detail = listOfNotNull(
+                                    favBadge,
+                                    if (audio) durationText else resolutionBadge,
+                                    ext,
+                                    item.sizeBytes?.let(::formatLibrarySize),
+                                    item.directoryPath().takeIf { it.isNotBlank() && target.folderId == null },
+                                ).joinToString(" · ")
+                                val leadingSlot: (@Composable () -> Unit)? = when {
+                                    !audio && (mediaThumbnail != null || durationText != null || progress != null) -> ({
+                                        LibraryVideoThumbnail(
+                                            durationText = durationText,
+                                            watchProgress = progress?.fraction,
+                                            completed = progress?.completed == true,
+                                            modifier = Modifier.size(width = 88.dp, height = 50.dp),
+                                            selectionMode = selectionMode,
+                                            selected = isSelected,
+                                            thumbnail = mediaThumbnail?.let { render -> { mod -> render(item, mod) } }
+                                                ?: mediaPreview?.let { render -> { _ -> render(item) } },
+                                        )
+                                    })
+                                    mediaPreview != null -> ({
+                                        Box(Modifier.size(44.dp)) {
+                                            mediaPreview(item)
+                                            if (selectionMode) {
+                                                SelectionCheckBadge(isSelected, Modifier.align(Alignment.TopEnd).padding(2.dp))
+                                            }
                                         }
-                                    }
-                                })
-                                else -> null
-                            }
-                            ZivLibraryRow(
-                                item.title,
-                                detail,
-                                if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-                                onClick = {
-                                    if (!isActiveTarget) return@ZivLibraryRow
+                                    })
+                                    else -> null
+                                }
+                                ZivLibraryRow(
+                                    item.title,
+                                    detail,
+                                    if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                                    onClick = {
+                                        if (!isActiveTarget) return@ZivLibraryRow
+                                        if (selectionMode) {
+                                            toggleSelection(item)
+                                        } else {
+                                            val (window, startIdx) = buildLibraryQueueWindow(branchShown, idx)
+                                            onOpenQueue(window, startIdx)
+                                        }
+                                    },
+                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    enabled = isActiveTarget,
+                                    selected = isSelected,
+                                    onLongClick = {
+                                        if (!isActiveTarget) return@ZivLibraryRow
+                                        selectionMode = true
+                                        selectedKeys = selectedKeys + key
+                                    },
+                                    leading = leadingSlot,
+                                ) {
                                     if (selectionMode) {
-                                        toggleSelection(item)
+                                        if (leadingSlot == null) {
+                                            SelectionCheckBadge(isSelected, Modifier.padding(end = 12.dp))
+                                        }
                                     } else {
-                                        val idx = branchShown.indexOf(item).coerceAtLeast(0)
-                                        val (window, startIdx) = buildLibraryQueueWindow(branchShown, idx)
-                                        onOpenQueue(window, startIdx)
+                                        ZivLibraryIconButton(
+                                            ZivPlaybackIcon.MORE,
+                                            stringResource(R.string.library_file_actions, item.title),
+                                            { actionMedia = item; menu = Menu.MEDIA },
+                                            enabled = isActiveTarget,
+                                        )
                                     }
-                                },
-                                modifier = Modifier.animateItem(),
-                                enabled = isActiveTarget,
-                                selected = isSelected,
-                                onLongClick = {
-                                    if (!isActiveTarget) return@ZivLibraryRow
-                                    selectionMode = true
-                                    selectedKeys = selectedKeys + key
-                                },
-                                leading = leadingSlot,
-                            ) {
-                                if (selectionMode) {
-                                    if (leadingSlot == null) {
-                                        SelectionCheckBadge(isSelected, Modifier.padding(end = 12.dp))
-                                    }
-                                } else {
-                                    ZivLibraryIconButton(
-                                        ZivPlaybackIcon.MORE,
-                                        stringResource(R.string.library_file_actions, item.title),
-                                        { actionMedia = item; menu = Menu.MEDIA },
-                                        enabled = isActiveTarget,
-                                    )
                                 }
                             }
-                        }
-                        if (isActiveTarget && !loading && branchShown.isEmpty()) item {
-                            ZivEmptyState(
-                                icon = if (mediaKind == LibraryMediaKind.AUDIO) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
-                                message = stringResource(R.string.library_empty),
-                            )
+                            if (isActiveTarget && !loading && branchShown.isEmpty()) item {
+                                ZivEmptyState(
+                                    icon = if (mediaKind == LibraryMediaKind.AUDIO) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
+                                    message = stringResource(R.string.library_empty),
+                                )
+                            }
                         }
                     }
                 }
@@ -838,4 +815,69 @@ internal fun buildLibraryQueueWindow(
     if (items.size <= maxSize) return items.toList() to clampedIndex
     val windowStart = (clampedIndex - maxSize / 2).coerceIn(0, items.size - maxSize)
     return items.subList(windowStart, windowStart + maxSize).toList() to (clampedIndex - windowStart)
+}
+
+private fun computeLibrarySnapshot(
+    request: Any,
+    folders: List<LibraryFolder>,
+    media: List<LibraryMedia>,
+    search: String,
+    filter: Filter,
+    sort: Sort,
+    sortDescending: Boolean,
+    selectedFolderId: String?,
+    selectedPath: String,
+    mediaKind: LibraryMediaKind?,
+): LibrarySnapshot {
+    val query = search.trim()
+    val rootNames = folders.associate { it.id to it.name }
+    val selected = media.filter { item ->
+        (mediaKind == null || MediaFileClassifier.isAudio(item.title, item.mimeType) == (mediaKind == LibraryMediaKind.AUDIO)) &&
+            (selectedFolderId == null || (item.folderId == selectedFolderId && item.directoryPath() == selectedPath)) &&
+            (if (filter == Filter.HIDDEN) item.hidden else !item.hidden) &&
+            (query.isBlank() || item.title.contains(query, true) || item.relativePath.contains(query, true) || rootNames[item.folderId]?.contains(query, true) == true) &&
+            when (filter) {
+                Filter.VIDEO -> !MediaFileClassifier.isAudio(item.title, item.mimeType)
+                Filter.AUDIO -> MediaFileClassifier.isAudio(item.title, item.mimeType)
+                Filter.FAVORITES -> item.favorite
+                else -> true
+            }
+    }
+    val shown = when (sort) {
+        Sort.NAME -> selected.sortedWith(
+            if (sortDescending) compareByDescending<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenByDescending { it.relativePath }.thenBy { it.sourceUri.value }
+            else compareBy<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.relativePath }.thenBy { it.sourceUri.value },
+        )
+        Sort.MODIFIED -> selected.sortedWith(
+            if (sortDescending) compareBy<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value }
+            else compareByDescending<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value },
+        )
+        Sort.SIZE -> selected.sortedWith(
+            if (sortDescending) compareBy<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value }
+            else compareByDescending<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value },
+        )
+    }
+    val grouped = libraryDirectories(folders, shown)
+    // Empty SAF grants remain reachable, so failed or unscanned folders can be repaired.
+    val indexedRoots = shown.mapTo(hashSetOf()) { it.folderId }
+    val empty = folders.filter {
+        it.id != MEDIASTORE_FOLDER_ID && it.id !in indexedRoots &&
+            (query.isBlank() || it.name.contains(query, true))
+    }.map { LibraryDirectory(it, "", emptyList()) }
+    val all = grouped + empty
+    val directories = when (sort) {
+        Sort.NAME -> all.sortedWith(
+            if (sortDescending) compareByDescending<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key }
+            else compareBy<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key },
+        )
+        Sort.MODIFIED -> all.sortedWith(
+            if (sortDescending) compareBy<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key }
+            else compareByDescending<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key },
+        )
+        Sort.SIZE -> all.sortedWith(
+            if (sortDescending) compareBy<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key }
+            else compareByDescending<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key },
+        )
+    }
+    return LibrarySnapshot(request, shown, directories)
 }

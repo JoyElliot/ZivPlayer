@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.liquid.LiquidNavigationMotion
 import io.github.joyelliot.zivplayer.designsystem.liquid.lens
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -75,7 +75,7 @@ internal fun ZivGlassNavigationBar(items: List<ZivNavigationItem>, selectedIndex
 }
 
 @Composable
-private fun PlaybackCardBackground(backdrop: LayerBackdrop?, progress: Float?, modifier: Modifier) {
+private fun PlaybackCardBackground(backdrop: Backdrop?, progress: Float?, modifier: Modifier) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)

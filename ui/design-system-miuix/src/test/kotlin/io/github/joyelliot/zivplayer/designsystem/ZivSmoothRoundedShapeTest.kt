@@ -40,21 +40,24 @@ class ZivSmoothRoundedShapeTest {
     }
 
     @Test
-    fun smoothCornerMetricsExtendOnCardsAndConvergeToCircleAtHalfShortEdge() {
-        val card = computeSmoothCornerMetrics(rawRadius = 24f, maxRadius = 100f)
-        assertTrue("Squircle reach should extend slightly beyond circular radius", card.reach > 24f && card.reach < 30f)
-        assertTrue("Control handle should stay inside reach", card.controlOffset > 0f && card.controlOffset < card.reach)
+    fun positiveRadiiReturnHardwareRoundedOutlineClampedToHalfShortEdge() {
+        val cardOutline = ZivShapes.Card.createOutline(Size(400f, 200f), LayoutDirection.Ltr, density)
+        assertTrue("Expected native Outline.Rounded for GPU fast-path clipping", cardOutline is Outline.Rounded)
+        val cardRect = (cardOutline as Outline.Rounded).roundRect
+        assertEquals(48f, cardRect.topLeftCornerRadius.x, 0.01f)
+        assertEquals(48f, cardRect.bottomRightCornerRadius.y, 0.01f)
 
-        val circle = computeSmoothCornerMetrics(rawRadius = 120f, maxRadius = 50f)
-        assertEquals(50f, circle.reach, 0.01f)
-        // Standard cubic Bezier circle approximation uses (1 - 0.5523) = 0.4477 offset from corner vertex.
-        assertEquals(50f * 0.4477f, circle.controlOffset, 0.01f)
+        val pillOutline = ZivSmoothRoundedShape(120.dp).createOutline(Size(200f, 100f), LayoutDirection.Ltr, density)
+        assertTrue(pillOutline is Outline.Rounded)
+        val pillRect = (pillOutline as Outline.Rounded).roundRect
+        assertEquals(50f, pillRect.topLeftCornerRadius.x, 0.01f)
+        assertEquals(50f, pillRect.bottomLeftCornerRadius.y, 0.01f)
     }
 
     @Test
-    fun negligibleOrNonPositiveRadiiCollapseToZero() {
-        assertEquals(SmoothCornerMetrics(0f, 0f), computeSmoothCornerMetrics(0f, 50f))
-        assertEquals(SmoothCornerMetrics(0f, 0f), computeSmoothCornerMetrics(0.4f, 50f))
-        assertEquals(SmoothCornerMetrics(0f, 0f), computeSmoothCornerMetrics(24f, 0f))
+    fun negligibleRadiiCollapseToRectangleOutline() {
+        val shape = ZivSmoothRoundedShape(0.2.dp)
+        val outline = shape.createOutline(Size(200f, 100f), LayoutDirection.Ltr, density)
+        assertEquals(Outline.Rectangle(Rect(0f, 0f, 200f, 100f)), outline)
     }
 }

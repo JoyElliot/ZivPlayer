@@ -42,7 +42,7 @@ internal class PlayerPresentationState(private val scope: CoroutineScope, initia
         animation?.cancel()
         dragging = false
         animation = scope.launch {
-            val motion = if (fromVideoRow) spring(dampingRatio = 0.92f, stiffness = 360f, visibilityThreshold = 0.001f)
+            val motion = if (fromVideoRow) spring(dampingRatio = 1f, stiffness = 560f, visibilityThreshold = 0.004f)
                 else spring(dampingRatio = 1f, stiffness = if (rotating) 260f else 420f, visibilityThreshold = 0.001f)
             AnimationState(progress, initialVelocity.coerceIn(-4f, 4f)).animateTo(if (expanded) 1f else 0f, motion) {
                 progress = value.coerceIn(0f, 1f)

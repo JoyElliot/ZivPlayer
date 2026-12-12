@@ -60,11 +60,13 @@ private fun StackLayer(shape: Shape, tag: String, blocked: Boolean,
     coverage: () -> Float, pushed: () -> Float, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val push = pushed().coerceIn(0f, 1f)
+        val cov = coverage().coerceIn(0f, 1f)
         scaleX = 1f - 0.035f * push
         scaleY = scaleX
-        translationX = size.width * (1f - coverage().coerceIn(0f, 1f) - 0.08f * push)
-        this.shape = shape
-        clip = true
+        translationX = size.width * (1f - cov - 0.08f * push)
+        val needsClip = push > 0f || cov < 1f
+        if (needsClip) this.shape = shape
+        clip = needsClip
     }.testTag(tag)) {
         Box(Modifier.fillMaxSize().then(if (blocked) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
         if (blocked) Box(Modifier.fillMaxSize().blockLayerInput())

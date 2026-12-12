@@ -2,32 +2,42 @@
 
 package io.github.joyelliot.zivplayer.designsystem
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /**
- * Continuous superellipse-inspired rounded rectangle shape (optical squircle curvature).
- * Smoothly blends into an exact circular arc when the corner radius reaches half the short edge.
+ * Hardware-accelerated rounded rectangle shape shared by cards, thumbnails, dialogs and sheets.
+ * Uses native [Outline.Rounded] (analytic GPU RRect) so HWUI/Skia never falls back to CPU
+ * Bezier path tessellation or stencil clip passes during scrolling and row expansion.
  */
 @Immutable
 data class ZivSmoothRoundedShape(
@@ -41,29 +51,27 @@ data class ZivSmoothRoundedShape(
         val h = size.height
         if (w <= 0f || h <= 0f) return Outline.Rectangle(Rect.Zero)
         val radii = resolveSmoothCornerRadii(this, layoutDirection, density)
-        val tl = radii[0]
-        val tr = radii[1]
-        val br = radii[2]
-        val bl = radii[3]
+        val maxR = min(w, h) / 2f
+        val tl = min(radii[0], maxR)
+        val tr = min(radii[1], maxR)
+        val br = min(radii[2], maxR)
+        val bl = min(radii[3], maxR)
         if (tl <= 0.5f && tr <= 0.5f && br <= 0.5f && bl <= 0.5f) {
             return Outline.Rectangle(Rect(0f, 0f, w, h))
         }
-        return Outline.Generic(buildSmoothRoundedPath(w, h, tl, tr, br, bl))
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = w,
+                bottom = h,
+                topLeftCornerRadius = CornerRadius(tl, tl),
+                topRightCornerRadius = CornerRadius(tr, tr),
+                bottomRightCornerRadius = CornerRadius(br, br),
+                bottomLeftCornerRadius = CornerRadius(bl, bl),
+            ),
+        )
     }
-}
-
-@Immutable
-internal data class SmoothCornerMetrics(val reach: Float, val controlOffset: Float)
-
-internal fun computeSmoothCornerMetrics(rawRadius: Float, maxRadius: Float): SmoothCornerMetrics {
-    if (maxRadius <= 0f) return SmoothCornerMetrics(0f, 0f)
-    val r = rawRadius.coerceIn(0f, maxRadius)
-    if (r <= 0.5f) return SmoothCornerMetrics(0f, 0f)
-    val ratio = (r / maxRadius).coerceIn(0f, 1f)
-    // Extended curve reach creates smooth curvature ramp on cards, converging cleanly to circle at ratio == 1.
-    val reach = min(r * (1.22f - 0.22f * ratio), maxRadius)
-    val apexRatio = 0.34f + (0.4477f - 0.34f) * (ratio * ratio)
-    return SmoothCornerMetrics(reach = reach, controlOffset = reach * apexRatio)
 }
 
 internal fun resolveSmoothCornerRadii(
@@ -79,34 +87,6 @@ internal fun resolveSmoothCornerRadii(
             (if (ltr) shape.bottomEnd else shape.bottomStart).toPx().coerceAtLeast(0f),
             (if (ltr) shape.bottomStart else shape.bottomEnd).toPx().coerceAtLeast(0f),
         )
-    }
-}
-
-internal fun buildSmoothRoundedPath(
-    w: Float,
-    h: Float,
-    topLeft: Float,
-    topRight: Float,
-    bottomRight: Float,
-    bottomLeft: Float,
-): Path {
-    val maxR = min(w, h) / 2f
-    val (tlR, tlA) = computeSmoothCornerMetrics(topLeft, maxR)
-    val (trR, trA) = computeSmoothCornerMetrics(topRight, maxR)
-    val (brR, brA) = computeSmoothCornerMetrics(bottomRight, maxR)
-    val (blR, blA) = computeSmoothCornerMetrics(bottomLeft, maxR)
-
-    return Path().apply {
-        moveTo(tlR, 0f)
-        lineTo(w - trR, 0f)
-        if (trR > 0f) cubicTo(w - trA, 0f, w, trA, w, trR)
-        lineTo(w, h - brR)
-        if (brR > 0f) cubicTo(w, h - brA, w - brA, h, w - brR, h)
-        lineTo(blR, h)
-        if (blR > 0f) cubicTo(blA, h, 0f, h - blA, 0f, h - blR)
-        lineTo(0f, tlR)
-        if (tlR > 0f) cubicTo(0f, tlA, tlA, 0f, tlR, 0f)
-        close()
     }
 }
 
@@ -127,20 +107,116 @@ object ZivMotion {
     val GentleSpring: SpringSpec<Float> = spring(dampingRatio = 0.92f, stiffness = 320f, visibilityThreshold = 0.001f)
 }
 
-/** Tactile spring press scale shared by cards, buttons and chips. */
+/**
+ * Tactile spring press scale shared by cards, buttons and chips.
+ * Implemented as a [ModifierNodeElement] so idle rows incur zero recomposition,
+ * zero [Animatable] allocation and zero offscreen graphics layer overhead.
+ */
 fun Modifier.zivPressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.96f,
     enabled: Boolean = true,
-): Modifier = composed {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (enabled && pressed) pressedScale else 1f,
-        animationSpec = ZivMotion.QuickSpring,
-        label = "ziv_press_scale",
-    )
-    graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+): Modifier = this then ZivPressScaleElement(interactionSource, pressedScale, enabled)
+
+private data class ZivPressScaleElement(
+    val interactionSource: InteractionSource,
+    val pressedScale: Float,
+    val enabled: Boolean,
+) : ModifierNodeElement<ZivPressScaleNode>() {
+    override fun create(): ZivPressScaleNode = ZivPressScaleNode(interactionSource, pressedScale, enabled)
+
+    override fun update(node: ZivPressScaleNode) {
+        node.updateParams(interactionSource, pressedScale, enabled)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "zivPressScale"
+        properties["pressedScale"] = pressedScale
+        properties["enabled"] = enabled
+    }
+}
+
+private class ZivPressScaleNode(
+    private var interactionSource: InteractionSource,
+    private var pressedScale: Float,
+    private var enabled: Boolean,
+) : Modifier.Node(), LayoutModifierNode {
+    private var collectJob: Job? = null
+    private var animateJob: Job? = null
+    private var scaleAnim: Animatable<Float, *>? = null
+    private var currentScale by mutableFloatStateOf(1f)
+    private var pressedCount = 0
+
+    override fun onAttach() {
+        startCollecting()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        animateJob?.cancel()
+        animateJob = null
+        pressedCount = 0
+        currentScale = 1f
+    }
+
+    fun updateParams(newSource: InteractionSource, newPressedScale: Float, newEnabled: Boolean) {
+        val sourceChanged = interactionSource !== newSource
+        interactionSource = newSource
+        pressedScale = newPressedScale
+        val wasEnabled = enabled
+        enabled = newEnabled
+        if (sourceChanged && isAttached) {
+            pressedCount = 0
+            startCollecting()
+        }
+        if (wasEnabled != newEnabled && isAttached) {
+            animateToTarget(if (enabled && pressedCount > 0) pressedScale else 1f)
+        }
+    }
+
+    private fun startCollecting() {
+        collectJob?.cancel()
+        collectJob = coroutineScope.launch {
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        pressedCount++
+                        if (enabled) animateToTarget(pressedScale)
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        pressedCount = (pressedCount - 1).coerceAtLeast(0)
+                        if (pressedCount == 0) animateToTarget(1f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun animateToTarget(target: Float) {
+        if (target == 1f && scaleAnim == null && currentScale == 1f) return
+        val anim = scaleAnim ?: Animatable(currentScale).also { scaleAnim = it }
+        animateJob?.cancel()
+        animateJob = coroutineScope.launch {
+            anim.animateTo(target, ZivMotion.QuickSpring) {
+                currentScale = value
+            }
+            currentScale = target
+        }
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val scale = currentScale
+            if (scale == 1f) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
     }
 }
