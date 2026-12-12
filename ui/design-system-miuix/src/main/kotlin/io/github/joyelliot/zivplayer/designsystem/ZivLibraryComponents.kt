@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -240,7 +241,12 @@ fun ZivEmptyState(
 }
 
 @Composable
-fun ZivLibraryDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun ZivLibraryDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    closeDescription: String = stringResource(R.string.ziv_close),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss) {
         ZivLibrarySurface(
             Modifier
@@ -262,7 +268,7 @@ fun ZivLibraryDialog(title: String, onDismiss: () -> Unit, content: @Composable 
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, title, onDismiss)
+                ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, closeDescription, onDismiss)
             }
             Column(
                 Modifier

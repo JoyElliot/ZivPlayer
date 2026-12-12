@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, VOLUME, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, CHEVRON_RIGHT }
+enum class ZivPlaybackIcon { PLAY, PAUSE, BACK, MORE, PREVIOUS, NEXT, LIST, FULLSCREEN, FOLDER, CLOSE, CHECK, AUDIO, SUBTITLES, LOCK, UNLOCK, FIT, SPEED, REPEAT, SHUFFLE, INFO, VOLUME, SEARCH, SORT, SETTINGS, HISTORY, ADD, PIP, DELETE, CHEVRON_RIGHT }
 
 /** Small source-owned icons keep playback controls independent of a second UI toolkit. */
 @Composable
@@ -156,6 +156,18 @@ fun ZivPlaybackGlyph(icon: ZivPlaybackIcon, modifier: Modifier = Modifier.size(2
             ZivPlaybackIcon.REPEAT -> {
                 line(4f, 10f, 4f, 6f); line(4f, 6f, 19f, 6f); line(16f, 3f, 19f, 6f); line(19f, 6f, 16f, 9f)
                 line(20f, 14f, 20f, 18f); line(20f, 18f, 5f, 18f); line(8f, 15f, 5f, 18f); line(5f, 18f, 8f, 21f)
+            }
+            ZivPlaybackIcon.SHUFFLE -> {
+                line(3f, 7f, 8f, 7f); line(8f, 7f, 15f, 17f); line(15f, 17f, 20f, 17f)
+                line(17f, 14f, 20f, 17f); line(20f, 17f, 17f, 20f)
+                line(3f, 17f, 8f, 17f); line(8f, 17f, 10.5f, 13.5f)
+                line(13.5f, 10.5f, 15f, 7f); line(15f, 7f, 20f, 7f)
+                line(17f, 4f, 20f, 7f); line(20f, 7f, 17f, 10f)
+            }
+            ZivPlaybackIcon.INFO -> {
+                drawCircle(ink, 9f * unit, Offset(12f * unit, 12f * unit), style = Stroke(1.8f * unit))
+                drawCircle(ink, 1.2f * unit, Offset(12f * unit, 8f * unit))
+                line(12f, 11f, 12f, 16.5f)
             }
             ZivPlaybackIcon.VOLUME -> {
                 drawPath(Path().apply { moveTo(3f * unit, 9f * unit); lineTo(7f * unit, 9f * unit); lineTo(12f * unit, 5f * unit); lineTo(12f * unit, 19f * unit); lineTo(7f * unit, 15f * unit); lineTo(3f * unit, 15f * unit); close() }, ink)

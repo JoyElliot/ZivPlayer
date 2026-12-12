@@ -12,10 +12,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatorMutex
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,13 +48,15 @@ internal class DampedDragAnimation(
 
     private var pressJob: Job? = null
     private var releaseJob: Job? = null
+    private var valueJob: Job? = null
+    private var liveVelocity by mutableFloatStateOf(0f)
 
     val value: Float get() = valueAnimation.value
     val targetValue: Float get() = valueAnimation.targetValue
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
-    val velocity: Float get() = velocityAnimation.value
+    val velocity: Float get() = if (velocityAnimation.isRunning) velocityAnimation.value else liveVelocity
 
     fun press() {
         releaseJob?.cancel()
@@ -80,8 +84,14 @@ internal class DampedDragAnimation(
 
     fun updateValue(value: Float) {
         val targetValue = value.coerceIn(valueRange)
-        animationScope.launch {
-            valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() }
+        valueJob?.cancel()
+        valueJob = animationScope.launch {
+            val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
+            valueAnimation.animateTo(targetValue, valueAnimationSpec) {
+                liveVelocity = valueAnimation.velocity / span
+            }
+            velocityAnimation.snapTo(liveVelocity)
+            liveVelocity = 0f
             velocityAnimation.animateTo(0f, velocityAnimationSpec)
         }
     }
@@ -91,6 +101,7 @@ internal class DampedDragAnimation(
      * 时长随 |Δvalue| 略增，避免底栏玻璃跨多 Tab 时与页面滚动一样显得过快。
      */
     fun animateToValue(value: Float) {
+        valueJob?.cancel()
         animationScope.launch {
             mutatorMutex.mutate {
                 press()
@@ -109,20 +120,14 @@ internal class DampedDragAnimation(
                     )
                 }
                 if (velocity != 0f) {
-                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                    launch {
+                        velocityAnimation.snapTo(velocity)
+                        liveVelocity = 0f
+                        velocityAnimation.animateTo(0f, velocityAnimationSpec)
+                    }
                 }
                 release()
             }
-        }
-    }
-
-    private fun updateVelocity() {
-        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
-        // Use the spring's frame-time velocity; decay after settling so a stationary
-        // held capsule cannot retain a stale stretch from the last pointer movement.
-        val targetVelocity = valueAnimation.velocity / span
-        animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            velocityAnimation.snapTo(targetVelocity)
         }
     }
 }

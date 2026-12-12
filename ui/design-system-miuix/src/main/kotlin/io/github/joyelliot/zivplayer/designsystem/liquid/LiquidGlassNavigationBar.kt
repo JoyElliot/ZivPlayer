@@ -299,6 +299,7 @@ internal fun LiquidGlassNavigationBar(
             var engaged = false // 已进入「玻璃跟手」态（长按或拖动）
             var totalDx = 0f
             var completed = false
+            var offsetSnapJob: kotlinx.coroutines.Job? = null
             val longPressJob = animationScope.launch {
                 delay(longPressMoveMs)
                 if (!didDrag && tabWidthPx > 0f) {
@@ -344,7 +345,8 @@ internal fun LiquidGlassNavigationBar(
                     }
                     if (didDrag && tabWidthPx > 0f) {
                         dampedDrag.updateValue(tabValueUnderFinger(change.position.x))
-                        animationScope.launch {
+                        offsetSnapJob?.cancel()
+                        offsetSnapJob = animationScope.launch {
                             offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
                         }
                         change.consume()
@@ -352,6 +354,7 @@ internal fun LiquidGlassNavigationBar(
                 }
             } finally {
                 longPressJob.cancel()
+                offsetSnapJob?.cancel()
                 interactiveHighlight.release()
                 if (!completed) {
                     // A navigation/back action can replace selection while a finger is down.
@@ -372,9 +375,9 @@ internal fun LiquidGlassNavigationBar(
         }
     }
 
-    // Both highlights share one sensor listener. Reading the State inside drawBackdrop invalidates
-    // drawing directly, without recomposing the complete navigation bar for every tilt sample.
-    val deviceTiltState = if (isBlurActive && backdrop != null) rememberDeviceTilt() else null
+    // Both highlights share one sensor listener. Unregister the hardware tilt sensor when motion
+    // is frozen (for example while the fullscreen player covers the home dock).
+    val deviceTiltState = if (isBlurActive && backdrop != null && !freezeBackdropMotion) rememberDeviceTilt() else null
     val frozenTilt = remember(freezeBackdropMotion, deviceTiltState) {
         if (freezeBackdropMotion) Snapshot.withoutReadObservation { deviceTiltState?.value } else null
     }
