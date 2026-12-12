@@ -921,6 +921,14 @@ internal class RuntimeSessionPlayer(
         scheduleTrackRestore()
     }
 
+    internal fun flushProgressBeforeDestroy(timeoutMs: Long = 300L) {
+        kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(timeoutMs) {
+                progressRecorder.closeAndFlush(engineEpoch, engine.session.snapshot.value)
+            }
+        }
+    }
+
     internal fun shutdownAsync(): ListenableFuture<*> {
         // 服务会紧接着 release MediaSession；不能把解绑排在正在等待 I/O 的命令后。
         surfaceShutdownRequested = true
@@ -1260,6 +1268,7 @@ internal class RuntimeSessionPlayer(
                                 val locator = resource.uri.toString()
                                 dispatchOrThrow(PlayerCommand.AddSubtitle(SubtitleSource(locator, saved.title)))
                                 subtitleUris += locator
+                                pending.addedExternalCount++
                                 pending.externalIndex++
                             }
                         }
@@ -1271,22 +1280,43 @@ internal class RuntimeSessionPlayer(
                         if (PlayerCapability.SELECT_TRACK !in latest.capabilities.available) return@withLock
                         val tracks = latest.tracks.available
                         if (!pending.audioRestored && pending.isCurrent()) {
-                            pending.saved.audio?.matchTrack(tracks)?.let {
-                                dispatchOrThrow(PlayerCommand.SelectTrack(TrackKind.AUDIO, it))
+                            val matchedAudio = pending.saved.audio?.matchTrack(tracks)
+                            if (matchedAudio != null) {
+                                dispatchOrThrow(PlayerCommand.SelectTrack(TrackKind.AUDIO, matchedAudio))
                                 pending.audioRestored = true
+                            } else if (tracks.any { it.kind == TrackKind.AUDIO }) {
+                                // Audio tracks have been discovered and the saved fingerprint does not match any of them.
+                                pending.audioRestored = true
+                                pending.missingTrackDetected = true
                             }
                         }
                         if (!pending.subtitleRestored && pending.isCurrent()) {
                             if (pending.saved.subtitlesDisabled) {
                                 dispatchOrThrow(PlayerCommand.SelectTrack(TrackKind.SUBTITLE, null))
                                 pending.subtitleRestored = true
-                            } else pending.saved.subtitle?.matchTrack(tracks)?.let {
-                                dispatchOrThrow(PlayerCommand.SelectTrack(TrackKind.SUBTITLE, it))
-                                pending.subtitleRestored = true
+                            } else {
+                                val matchedSubtitle = pending.saved.subtitle?.matchTrack(tracks)
+                                if (matchedSubtitle != null) {
+                                    dispatchOrThrow(PlayerCommand.SelectTrack(TrackKind.SUBTITLE, matchedSubtitle))
+                                    pending.subtitleRestored = true
+                                } else {
+                                    val expectedExternalsPresent = pending.externalIndex >= pending.saved.externalSubtitles.size &&
+                                        tracks.count { it.kind == TrackKind.SUBTITLE && it.isExternal } >= pending.addedExternalCount
+                                    if (tracks.isNotEmpty() && expectedExternalsPresent) {
+                                        pending.subtitleRestored = true
+                                        pending.missingTrackDetected = true
+                                    }
+                                }
                             }
                         }
-                        if (pending.audioRestored && pending.subtitleRestored && pendingTrackRestore === pending)
+                        if (pending.audioRestored && pending.subtitleRestored && pendingTrackRestore === pending) {
+                            val missing = pending.missingTrackDetected
                             clearPendingTrackRestore()
+                            if (missing) {
+                                configurationMessage = "保存的部分轨道尚未出现，已使用当前可用轨道。"
+                                onConfigurationStatus(configurationMessage)
+                            }
+                        }
                     }
                 }
                 if (!restored && pendingTrackRestore === pending) clearPendingTrackRestore()
@@ -1301,8 +1331,10 @@ internal class RuntimeSessionPlayer(
         val ticket: SetMediaRequestFence.Ticket, val intent: Long) {
         val completion = CompletableDeferred<Unit>()
         var externalIndex = 0
+        var addedExternalCount = 0
         var audioRestored = saved.audio == null
         var subtitleRestored = saved.subtitle == null && !saved.subtitlesDisabled
+        var missingTrackDetected = false
     }
 
     private data class PendingImportedChoice(val itemId: QueueItemId, val title: String, val intent: Long)

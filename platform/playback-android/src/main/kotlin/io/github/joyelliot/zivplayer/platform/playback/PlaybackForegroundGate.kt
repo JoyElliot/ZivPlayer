@@ -4,11 +4,13 @@
 
 package io.github.joyelliot.zivplayer.platform.playback
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -23,7 +25,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
 internal class PlaybackForegroundGate(private val service: Service) {
     private var promotionPending = false
 
-    fun begin(session: MediaSession) {
+    fun begin(session: MediaSession): Boolean {
         val manager = service.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -42,11 +44,26 @@ internal class PlaybackForegroundGate(private val service: Service) {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
-        ServiceCompat.startForeground(
-            service, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notification,
-            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
-        )
-        promotionPending = true
+        return try {
+            ServiceCompat.startForeground(
+                service, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notification,
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+            )
+            promotionPending = true
+            true
+        } catch (failure: ForegroundServiceStartNotAllowedException) {
+            Log.w(LOG_TAG, "Foreground playback promotion was denied by the OS.", failure)
+            promotionPending = false
+            false
+        } catch (failure: SecurityException) {
+            Log.w(LOG_TAG, "Foreground playback promotion failed due to missing permission.", failure)
+            promotionPending = false
+            false
+        } catch (failure: IllegalStateException) {
+            Log.w(LOG_TAG, "Foreground playback promotion failed in current service state.", failure)
+            promotionPending = false
+            false
+        }
     }
 
     fun onPlaybackPublished() {
@@ -58,5 +75,9 @@ internal class PlaybackForegroundGate(private val service: Service) {
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
             promotionPending = false
         }
+    }
+
+    private companion object {
+        const val LOG_TAG = "ZivForegroundGate"
     }
 }

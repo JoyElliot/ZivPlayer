@@ -314,16 +314,28 @@ class PlaybackControllerViewModel(
         cancelTemporarySpeed(); active.seekToNextMediaItem()
     }
 
-    fun selectTrack(kind: PlayerTrackKind, groupId: String?) =
+    fun retryCurrent() = withControllerCommand(Player.COMMAND_SET_MEDIA_ITEM) { active ->
+        val count = active.mediaItemCount
+        val index = active.currentMediaItemIndex
+        if (count <= 0 || index !in 0 until count) return@withControllerCommand
+        cancelTemporarySpeed()
+        val items = (0 until count).map(active::getMediaItemAt)
+        val position = active.currentPosition.coerceAtLeast(0L)
+        active.setMediaItems(items, index, position)
+        active.prepare()
+        active.play()
+    }
+
+    fun selectTrack(kind: PlayerTrackKind, trackId: String?) =
         withControllerCommand(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS) { active ->
-            if (groupId == null && kind != PlayerTrackKind.SUBTITLE) return@withControllerCommand
+            if (trackId == null && kind != PlayerTrackKind.SUBTITLE) return@withControllerCommand
             val type = if (kind == PlayerTrackKind.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
             val builder = active.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
-                .setTrackTypeDisabled(type, groupId == null)
-            if (groupId != null) {
-                val group = active.currentTracks.groups.singleOrNull { it.mediaTrackGroup.id == groupId && it.type == type }
+                .setTrackTypeDisabled(type, trackId == null)
+            if (trackId != null) {
+                val (group, trackIndex) = resolveTrackSelection(active.currentTracks.groups, type, trackId)
                     ?: return@withControllerCommand
-                builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+                builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
             }
             active.trackSelectionParameters = builder.build()
         }
@@ -578,21 +590,7 @@ class PlaybackControllerViewModel(
             orientationAspectRatio = currentTracks.knownVideoDisplayAspectRatio(),
             tracks = if (currentTracks.groups.isEmpty()) emptyList()
             else if (!rebuildTracks && identity == mutablePlayerState.value.playbackIdentity) mutablePlayerState.value.tracks
-            else currentTracks.groups.mapNotNull { group ->
-                val kind = when (group.type) {
-                    C.TRACK_TYPE_AUDIO -> PlayerTrackKind.AUDIO
-                    C.TRACK_TYPE_TEXT -> PlayerTrackKind.SUBTITLE
-                    else -> return@mapNotNull null
-                }
-                if (group.length != 1) return@mapNotNull null
-                val format = group.getTrackFormat(0)
-                PlayerTrackUiItem(
-                    id = group.mediaTrackGroup.id, kind = kind,
-                    label = listOfNotNull(format.label, format.language, format.codecs)
-                        .filter(String::isNotBlank).distinct().joinToString(" · ").ifBlank { format.id ?: "Track" },
-                    selected = group.isTrackSelected(0),
-                )
-            },
+            else buildPlayerTrackUiItems(currentTracks.groups),
             canSelectTracks = player.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS),
             canAddSubtitle = currentItem != null && player.playbackState == Player.STATE_READY &&
                 player.isSessionCommandAvailable(SessionCommand(SubtitleRequestContract.ACTION_ADD, Bundle.EMPTY)),
@@ -668,6 +666,79 @@ private fun CharSequence?.cleanText(): String? = this?.toString()?.takeUnless(St
 
 private fun Float.finiteOrDefault(default: Float): Float = if (isFinite()) this else default
 
+internal data class TrackEntryDescriptor(
+    val groupId: String,
+    val index: Int,
+    val groupLength: Int,
+    val kind: PlayerTrackKind,
+    val label: String?,
+    val language: String?,
+    val codecs: String?,
+    val formatId: String?,
+    val selected: Boolean,
+)
+
+internal fun encodeTrackSelectionId(groupId: String, index: Int, groupLength: Int): String =
+    if (groupLength == 1) groupId else "$groupId$TRACK_INDEX_SEPARATOR$index"
+
+internal fun decodeTrackSelectionId(trackId: String): Pair<String, Int>? {
+    val separator = trackId.lastIndexOf(TRACK_INDEX_SEPARATOR)
+    if (separator <= 0 || separator == trackId.lastIndex) return null
+    val groupId = trackId.substring(0, separator)
+    val trackIndex = trackId.substring(separator + 1).toIntOrNull() ?: return null
+    return if (trackIndex >= 0) groupId to trackIndex else null
+}
+
+internal fun buildPlayerTrackUiItemsFromDescriptors(entries: List<TrackEntryDescriptor>): List<PlayerTrackUiItem> =
+    entries.map { entry ->
+        PlayerTrackUiItem(
+            id = encodeTrackSelectionId(entry.groupId, entry.index, entry.groupLength),
+            kind = entry.kind,
+            label = listOfNotNull(entry.label, entry.language, entry.codecs)
+                .filter(String::isNotBlank).distinct().joinToString(METADATA_SEPARATOR)
+                .ifBlank { entry.formatId ?: "Track" },
+            selected = entry.selected,
+        )
+    }
+
+internal fun buildPlayerTrackUiItems(groups: List<androidx.media3.common.Tracks.Group>): List<PlayerTrackUiItem> =
+    buildPlayerTrackUiItemsFromDescriptors(
+        groups.flatMap { group ->
+            val kind = when (group.type) {
+                C.TRACK_TYPE_AUDIO -> PlayerTrackKind.AUDIO
+                C.TRACK_TYPE_TEXT -> PlayerTrackKind.SUBTITLE
+                else -> return@flatMap emptyList()
+            }
+            (0 until group.length).map { index ->
+                val format = group.getTrackFormat(index)
+                TrackEntryDescriptor(
+                    groupId = group.mediaTrackGroup.id,
+                    index = index,
+                    groupLength = group.length,
+                    kind = kind,
+                    label = format.label,
+                    language = format.language,
+                    codecs = format.codecs,
+                    formatId = format.id,
+                    selected = group.isTrackSelected(index),
+                )
+            }
+        },
+    )
+
+internal fun resolveTrackSelection(
+    groups: List<androidx.media3.common.Tracks.Group>,
+    type: Int,
+    trackId: String,
+): Pair<androidx.media3.common.Tracks.Group, Int>? {
+    groups.singleOrNull { it.type == type && it.mediaTrackGroup.id == trackId && it.length > 0 }
+        ?.let { return it to 0 }
+    val (groupId, trackIndex) = decodeTrackSelectionId(trackId) ?: return null
+    val group = groups.singleOrNull { it.type == type && it.mediaTrackGroup.id == groupId } ?: return null
+    return if (trackIndex in 0 until group.length) group to trackIndex else null
+}
+
+private const val TRACK_INDEX_SEPARATOR = "#"
 private const val POSITION_REFRESH_INTERVAL_MS = 500L
 private const val RECONNECT_BASE_DELAY_MS = 1_000L
 private const val RECONNECT_MAX_DELAY_MS = 30_000L

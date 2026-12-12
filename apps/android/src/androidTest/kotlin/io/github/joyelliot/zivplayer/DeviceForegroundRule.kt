@@ -13,6 +13,7 @@ class DeviceForegroundRule : ExternalResource() {
         // Start the separate fixture process after fresh installation, including OEM cold-start gates.
         val fixture = shell("content query --uri content://io.github.joyelliot.zivplayer.test.fixtures/tracks-subtitles.mkv")
         check("_display_name=tracks-subtitles.mkv" in fixture) { "Fixture process did not start: $fixture" }
+        runCatching { shell("pm grant ${instrumentation.targetContext.packageName} android.permission.POST_NOTIFICATIONS") }
         startActivity("${instrumentation.targetContext.packageName}/.MainActivity")
     }
 

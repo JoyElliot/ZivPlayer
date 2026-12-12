@@ -109,6 +109,10 @@ class PlaybackService : MediaSessionService() {
         player = null
         val ownedSession = mediaSession
         mediaSession = null
+        // Flush the final playback checkpoint on IO with a short bounded budget before async
+        // engine release so rapid process teardown does not lose the user's latest position.
+        runCatching { ownedPlayer?.flushProgressBeforeDestroy() }
+            .onFailure { Log.w(LOG_TAG, "Bounded final progress flush did not finish cleanly.", it) }
         var cleanupFailure: Throwable? = beginPlayerShutdown(ownedPlayer).exceptionOrNull()
         runCatching { ownedSession?.release() }
             .exceptionOrNull()

@@ -28,6 +28,33 @@ import androidx.media3.extractor.text.SubtitleParser
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+import java.util.WeakHashMap
+
+/** Serializes AssHandler videoTime / callback mutations across ExoPlayer's playback thread and main thread. */
+internal object AssClockSync {
+    private val locks = WeakHashMap<AssHandler, Any>()
+    private fun lockFor(handler: AssHandler): Any = synchronized(locks) { locks.getOrPut(handler) { Any() } }
+
+    fun setVideoTime(handler: AssHandler, timeUs: Long) {
+        synchronized(lockFor(handler)) { handler.videoTime = timeUs }
+    }
+
+    fun getVideoTime(handler: AssHandler): Long =
+        synchronized(lockFor(handler)) { handler.videoTime }
+
+    fun setVideoTimeCallback(handler: AssHandler, callback: ((Long) -> Unit)?) {
+        synchronized(lockFor(handler)) { handler.videoTimeCallback = callback }
+    }
+
+    fun redraw(handler: AssHandler, timeUs: Long) {
+        val callback = synchronized(lockFor(handler)) {
+            val changed = handler.videoTime != timeUs
+            handler.videoTime = timeUs
+            if (changed) null else handler.videoTimeCallback
+        }
+        callback?.invoke(timeUs)
+    }
+}
 
 /** Keep the audio/video factory, including PCM delay and codec workarounds. */
 internal class AssPlaybackRenderers(private val delegate: RenderersFactory, private val handler: AssHandler,
@@ -42,7 +69,7 @@ internal class AssPlaybackRenderers(private val delegate: RenderersFactory, priv
             override fun onRendererOffsetChanged(offsetUs: Long) { streamOffsetUs = offsetUs }
             override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
                 // libass consumes original timestamps, independently of the ordinary Cue stream.
-                handler.videoTime = positionUs - streamOffsetUs - delayUs
+                AssClockSync.setVideoTime(handler, positionUs - streamOffsetUs - delayUs)
             }
         }
 }
@@ -80,15 +107,37 @@ internal class AssPlaybackParsers(private val handler: AssHandler,
             override fun parse(data: ByteArray, offset: Int, length: Int, outputOptions: SubtitleParser.OutputOptions,
                 output: Consumer<CuesWithTiming>) = Unit
         }
-        if (format.sampleMimeType != MimeTypes.TEXT_SSA || format.id !in externalIds) return@synchronized delegate.create(format)
+        if (format.sampleMimeType != MimeTypes.TEXT_SSA || format.id !in externalIds) {
+            val inner = delegate.create(format)
+            val isSsa = format.sampleMimeType == MimeTypes.TEXT_SSA || format.codecs == MimeTypes.TEXT_SSA
+            if (!isSsa) return@synchronized inner
+            return@synchronized object : SubtitleParser {
+                override fun getCueReplacementBehavior() = inner.cueReplacementBehavior
+                override fun parse(data: ByteArray, offset: Int, length: Int, outputOptions: SubtitleParser.OutputOptions,
+                    output: Consumer<CuesWithTiming>) {
+                    synchronized(handler) {
+                        if (!isActive()) return
+                        inner.parse(data, offset, length, outputOptions, output)
+                    }
+                }
+                override fun reset() {
+                    synchronized(handler) {
+                        if (isActive()) inner.reset()
+                    }
+                }
+            }
+        }
         val track = handler.createTrack(format)
         object : SubtitleParser {
             override fun getCueReplacementBehavior() = Format.CUE_REPLACEMENT_BEHAVIOR_REPLACE
             override fun parse(data: ByteArray, offset: Int, length: Int, outputOptions: SubtitleParser.OutputOptions,
                 output: Consumer<CuesWithTiming>) {
-                track.clearEvent()
-                track.readBuffer(data, offset, length)
-                val endMs = track.getEvents()?.maxOfOrNull { it.start + it.duration }?.coerceAtLeast(0) ?: 0
+                val endMs = synchronized(handler) {
+                    if (!isActive()) return
+                    track.clearEvent()
+                    track.readBuffer(data, offset, length)
+                    track.getEvents()?.maxOfOrNull { it.start + it.duration }?.coerceAtLeast(0) ?: 0
+                }
                 // Overlay parsing emits no visible cues. Supply a real duration to the lazy
                 // sidecar source so a seek inside its final event does not become premature EOS.
                 output.accept(CuesWithTiming(emptyList(), 0, endMs * 1000))

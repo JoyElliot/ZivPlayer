@@ -444,7 +444,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     }
 
     private fun applyRuntimeOptions(state: Active) {
-        state.ass.render?.setFontScale(options.subtitleScalePercent / 100f)
+        synchronized(state.ass) {
+            if (!state.assRetired) state.ass.render?.setFontScale(options.subtitleScalePercent / 100f)
+        }
         state.player.setVideoChangeFrameRateStrategy(if (options.matchFrameRate)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         state.player.skipSilenceEnabled = options.skipSilence && options.audioDelayMs == 0
@@ -482,7 +484,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         mutableCaptions.value = PlaybackCaptions()
         previous.ticker?.cancel()
         previous.fonts?.cancel()
-        AssSubtitleOutput.clear(previous)
+        val hadAssOverlay = AssSubtitleOutput.clear(previous)
+        AssClockSync.setVideoTimeCallback(previous.ass, null)
+        val retireStartedAtMs = android.os.SystemClock.elapsedRealtime()
         // STOP releases codecs on Media3's playback thread. Await its FIFO barrier without
         // blocking UI frames; STATE_IDLE alone is only the application-side optimistic state.
         // Keep the retiring player reachable by synchronous Surface detach until cleanup ends.
@@ -490,10 +494,14 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             try {
                 previous.player.stop()
                 val stopped = CompletableDeferred<Unit>()
-                previous.player.createMessage { _, _ -> stopped.complete(Unit); Unit }.send()
+                previous.player.createMessage { _, _ -> stopped.complete(Unit) }.send()
                 withTimeoutOrNull(500) { stopped.await() }
             } finally {
                 try { previous.player.release() } finally {
+                    if (hadAssOverlay) {
+                        val remainingDrainMs = 32L - (android.os.SystemClock.elapsedRealtime() - retireStartedAtMs)
+                        if (remainingDrainMs > 0L) delay(remainingDrainMs)
+                    }
                     try { synchronized(previous.ass) { previous.assRetired = true; previous.ass.release() } }
                     finally { retiring = null }
                 }
@@ -502,24 +510,32 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     }
 
     private fun redrawAss(state: Active) {
-        if (state.ended || !state.assHasTrack) return
+        if (state.ended || !state.assHasTrack || state.assRetired) return
         val timeUs = state.player.currentPosition.coerceAtLeast(0) * 1000 - options.subtitleDelayMs * 1000L
-        state.ass.videoTime = timeUs
-        state.ass.videoTimeCallback?.invoke(timeUs)
+        AssClockSync.redraw(state.ass, timeUs)
     }
 
     private fun updateAssOutput(state: Active) {
         if (!state.ended && state.assHasTrack) {
             AssSubtitleOutput.state.value = AssSubtitleOutput.State(state, state.ass)
-            if (state.fonts == null) state.fonts = scope.launch {
-                val files = withContext(Dispatchers.IO) {
-                    resourcePaths.subtitleFontsDirectory?.let(::File)?.listFiles().orEmpty()
-                        .filter { it.isFile && it.length() in 1..(32L * 1024 * 1024) }
-                }
+            if (state.fonts == null) state.fonts = scope.launch(Dispatchers.IO) {
+                val files = resourcePaths.subtitleFontsDirectory?.let(::File)?.listFiles().orEmpty()
+                    .asSequence()
+                    .filter { it.isFile && it.extension.lowercase() in ASS_FONT_EXTENSIONS && it.length() in 1..MAX_ASS_SINGLE_FONT_BYTES }
+                    .sortedBy { it.name }
+                    .take(MAX_ASS_FONT_FILES)
+                    .toList()
+                var totalBytes = 0L
                 for (file in files) {
-                    val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() } ?: continue
-                    if (!isCurrent(state)) break
-                    state.ass.addFont(file.name, bytes)
+                    ensureActive()
+                    val size = file.length()
+                    if (totalBytes + size > MAX_ASS_TOTAL_FONT_BYTES) break
+                    val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                    totalBytes += bytes.size
+                    synchronized(state.ass) {
+                        if (state.assRetired) return@launch
+                        state.ass.addFont(file.name, bytes)
+                    }
                 }
             }
         } else AssSubtitleOutput.clear(state)
@@ -549,4 +565,11 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             PlayerCapability.SELECT_TRACK, PlayerCapability.ADD_SUBTITLE))
         if (player.isCurrentMediaItemSeekable) add(PlayerCapability.SEEK)
     })
+
+    private companion object {
+        val ASS_FONT_EXTENSIONS = setOf("ttf", "otf", "ttc", "woff", "woff2")
+        const val MAX_ASS_FONT_FILES = 128
+        const val MAX_ASS_SINGLE_FONT_BYTES = 20L * 1024 * 1024
+        const val MAX_ASS_TOTAL_FONT_BYTES = 128L * 1024 * 1024
+    }
 }

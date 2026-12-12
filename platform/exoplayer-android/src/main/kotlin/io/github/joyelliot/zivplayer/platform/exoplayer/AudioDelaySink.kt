@@ -38,7 +38,7 @@ internal class DelayRenderersFactory(context: Context, private val audioDelayMs:
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-        val sink = super.buildAudioSink(context, false, enableAudioOutputPlaybackParams) ?: return null
+        val sink = super.buildAudioSink(context, audioDelayMs == 0 && enableFloatOutput, enableAudioOutputPlaybackParams) ?: return null
         return if (audioDelayMs == 0) sink else AudioDelaySink(sink, audioDelayMs)
     }
 }

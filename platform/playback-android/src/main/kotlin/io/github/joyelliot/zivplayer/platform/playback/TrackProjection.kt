@@ -102,8 +102,11 @@ internal fun TrackSnapshot.selectionCommands(
         } else if (selectionOverride != null) {
             val group = groups.singleOrNull { it.mediaTrackGroup == selectionOverride.mediaTrackGroup }
                 ?: error("The selected track belongs to a different media item or track list.")
-            require(selectionOverride.trackIndices == listOf(0)) { "The requested track index is unavailable." }
-            PlayerCommand.SelectTrack(kind, TrackId(checkNotNull(group.getTrackFormat(0).id)))
+            require(selectionOverride.trackIndices.size == 1 && selectionOverride.trackIndices.first() in 0 until group.length) {
+                "The requested track index is unavailable."
+            }
+            val trackIndex = selectionOverride.trackIndices.first()
+            PlayerCommand.SelectTrack(kind, TrackId(checkNotNull(group.getTrackFormat(trackIndex).id)))
         } else {
             require(selected[kind] == null) { "Automatic track reset is unavailable; choose a track or turn subtitles off." }
             null

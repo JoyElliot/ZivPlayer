@@ -1163,6 +1163,87 @@ class DefaultPlayerSessionTest {
         close(session)
     }
 
+    @Test
+    fun closeSkipsQueuedCommandsAndCompletesWithoutStalling() = runTest {
+        val backend = FakeBackend()
+        val firstLoad = CompletableDeferred<Unit>()
+        backend.loadGate = firstLoad
+        val session = newSession(backend)
+        runCurrent()
+        val pendingFirst = async { session.dispatch(PlayerCommand.SetQueue(items())) }
+        runCurrent()
+        val queuedSecond = async { session.dispatch(PlayerCommand.SetQueue(listOf(queueItem("queued")))) }
+        runCurrent()
+        val closing = async { session.close() }
+        runCurrent()
+        firstLoad.complete(Unit)
+        runCurrent()
+        closing.await()
+        pendingFirst.await()
+        val secondResult = queuedSecond.await()
+        assertTrue(secondResult is CommandResult.Rejected)
+        assertEquals(PlayerErrorKind.SESSION_CLOSED, (secondResult as CommandResult.Rejected).error.kind)
+        assertEquals(1, backend.loads.size)
+        assertEquals(1, backend.closeCount)
+        assertEquals(PlayerStatus.CLOSED, session.snapshot.value.status)
+    }
+
+    @Test
+    fun clearQueueStopsBackendAfterEndedAndRetryableError() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        dispatch(session, PlayerCommand.SetQueue(listOf(queueItem("one")), playWhenReady = true))
+        val gen1 = backend.loads.last().generation
+        backend.emit(BackendEvent.Prepared(gen1, Milliseconds(1_000), capabilities = allCapabilities()))
+        backend.emit(BackendEvent.PlaybackStarted(gen1))
+        backend.emit(BackendEvent.Ended(gen1))
+        runCurrent()
+        assertEquals(PlayerStatus.ENDED, session.snapshot.value.status)
+        assertTrue(dispatch(session, PlayerCommand.ClearQueue) is CommandResult.Accepted)
+        assertEquals(1, backend.stopCount)
+
+        dispatch(session, PlayerCommand.SetQueue(listOf(queueItem("two"))))
+        val gen2 = backend.loads.last().generation
+        backend.emit(BackendEvent.Failure(gen2, PlayerError(PlayerErrorKind.SOURCE_UNAVAILABLE, "retryable", ErrorRecovery.RETRY)))
+        runCurrent()
+        assertEquals(PlayerStatus.ERROR, session.snapshot.value.status)
+        assertTrue(dispatch(session, PlayerCommand.ClearQueue) is CommandResult.Accepted)
+        assertEquals(2, backend.stopCount)
+        close(session)
+    }
+
+    @Test
+    fun capabilitiesExcludeTrackSelectionInEndedAndControlsInError() = runTest {
+        val backend = FakeBackend()
+        val session = newSession(backend)
+        runCurrent()
+        val tracks = TrackSnapshot.of(listOf(TrackDescriptor(TrackId("audio:1"), TrackKind.AUDIO)),
+            mapOf(TrackKind.AUDIO to TrackId("audio:1")))
+        dispatch(session, PlayerCommand.SetQueue(listOf(queueItem("one")), playWhenReady = true))
+        val gen1 = backend.loads.last().generation
+        backend.emit(BackendEvent.Prepared(gen1, Milliseconds(1_000), tracks, allCapabilities()))
+        backend.emit(BackendEvent.PlaybackStarted(gen1))
+        runCurrent()
+        assertTrue(PlayerCapability.SELECT_TRACK in session.snapshot.value.capabilities.available)
+
+        backend.emit(BackendEvent.Ended(gen1))
+        runCurrent()
+        assertFalse(PlayerCapability.SELECT_TRACK in session.snapshot.value.capabilities.available)
+        assertTrue(PlayerCapability.SET_RATE in session.snapshot.value.capabilities.available)
+
+        dispatch(session, PlayerCommand.SetQueue(listOf(queueItem("two"))))
+        val gen2 = backend.loads.last().generation
+        backend.emit(BackendEvent.Failure(gen2, PlayerError(PlayerErrorKind.SOURCE_UNAVAILABLE, "failed", ErrorRecovery.RETRY)))
+        runCurrent()
+        val errorCaps = session.snapshot.value.capabilities.available
+        assertFalse(PlayerCapability.SELECT_TRACK in errorCaps)
+        assertFalse(PlayerCapability.SET_VOLUME in errorCaps)
+        assertFalse(PlayerCapability.SET_RATE in errorCaps)
+        assertFalse(PlayerCapability.SET_MUTED in errorCaps)
+        close(session)
+    }
+
     private fun TestScope.newSession(
         backend: FakeBackend,
         loadReadinessTimeoutMillis: Long = 15_000L,

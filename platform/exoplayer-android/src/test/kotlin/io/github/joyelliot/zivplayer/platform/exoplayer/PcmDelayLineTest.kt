@@ -139,4 +139,35 @@ class PcmDelayLineTest {
         })
         assertEquals(listOf<Byte>(3, 4), received)
     }
+
+    @Test fun negativeDelayAndDownstreamEncoderPrimingCombineWithoutDoubleTrimming() {
+        // Stream contains 2 priming bytes [99, 98] followed by audible bytes [10, 11, 12, 13, 14].
+        // With -3 ms delay at 1000 Hz (1 byte/frame), audible playback should start at byte 13 at PTS 0.
+        val transport = PcmDelayTransport(-3, 1000, 1)
+        var downstreamPrimingRemaining = 2
+        val audible = mutableListOf<Byte>()
+        var firstAudiblePts: Long? = null
+        assertTrue(transport.handle(ByteBuffer.wrap(byteArrayOf(99, 98)), 0) { output, pts ->
+            while (output.hasRemaining()) {
+                val b = output.get()
+                if (downstreamPrimingRemaining > 0) downstreamPrimingRemaining-- else {
+                    if (firstAudiblePts == null) firstAudiblePts = pts
+                    audible += b
+                }
+            }
+            true
+        })
+        assertTrue(transport.handle(ByteBuffer.wrap(byteArrayOf(10, 11, 12, 13, 14)), 2_000) { output, pts ->
+            while (output.hasRemaining()) {
+                val b = output.get()
+                if (downstreamPrimingRemaining > 0) downstreamPrimingRemaining-- else {
+                    if (firstAudiblePts == null) firstAudiblePts = pts
+                    audible += b
+                }
+            }
+            true
+        })
+        assertEquals(0L, firstAudiblePts)
+        assertEquals(listOf<Byte>(13, 14), audible)
+    }
 }

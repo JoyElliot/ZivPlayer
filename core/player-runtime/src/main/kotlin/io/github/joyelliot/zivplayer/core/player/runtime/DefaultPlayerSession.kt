@@ -237,7 +237,7 @@ class DefaultPlayerSession(
         }
 
     private suspend fun handleCommand(command: PlayerCommand): CommandResult {
-        if (mutableSnapshot.value.status == PlayerStatus.CLOSED) {
+        if (closing || mutableSnapshot.value.status == PlayerStatus.CLOSED) {
             return closedResult()
         }
         if (backendResetRequired &&
@@ -666,7 +666,10 @@ class DefaultPlayerSession(
             return accepted(changed = true)
         }
 
-        val error = if (activeGeneration != null) {
+        val shouldStopBackend = activeGeneration != null ||
+            current.status == PlayerStatus.ENDED ||
+            (current.status == PlayerStatus.ERROR && !backendResetRequired)
+        val error = if (shouldStopBackend) {
             callBackend(
                 operation = "clear playback",
                 failureRecovery = ErrorRecovery.RESET,
@@ -1167,14 +1170,14 @@ class DefaultPlayerSession(
                 }
             }
             add(PlayerCapability.SET_REPEAT)
-            if (!backendResetRequired) {
+            if (!backendResetRequired && snapshot.status != PlayerStatus.ERROR && snapshot.status != PlayerStatus.CLOSED) {
                 add(PlayerCapability.SET_VOLUME)
                 add(PlayerCapability.SET_RATE)
                 add(PlayerCapability.SET_MUTED)
-                if (snapshot.tracks.available.isNotEmpty()) {
-                    add(PlayerCapability.SELECT_TRACK)
-                }
                 if (snapshot.status in setOf(PlayerStatus.READY, PlayerStatus.PLAYING, PlayerStatus.PAUSED, PlayerStatus.BUFFERING)) {
+                    if (snapshot.tracks.available.isNotEmpty()) {
+                        add(PlayerCapability.SELECT_TRACK)
+                    }
                     add(PlayerCapability.ADD_SUBTITLE)
                 }
             }
