@@ -26,11 +26,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch {
-            app.playerPreferences.preferences.catch { message.value = "设置读取失败，请重新打开应用后重试" }
+            app.playerPreferences.preferences.catch { message.value = app.getString(R.string.settings_err_read) }
                 .collect { if (pendingUpdates == 0) preferences.value = it; loaded.value = true }
         }
         viewModelScope.launch {
-            app.mediaRepositories.resources.resources.catch { message.value = "导入资源读取失败" }
+            app.mediaRepositories.resources.resources.catch { message.value = app.getString(R.string.settings_err_read_resources) }
                 .collect { resources.value = it }
         }
     }
@@ -56,9 +56,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             try {
                 app.awaitResourceMaintenance()
                 val resource = app.mediaRepositories.resources.import(uri, kind)
-                message.value = "已导入：${resource.title}"
+                message.value = app.getString(R.string.settings_imported, resource.title)
             } catch (failure: CancellationException) { throw failure
-            } catch (failure: Exception) { message.value = failure.message ?: "导入失败"
+            } catch (failure: Exception) { message.value = failure.message ?: app.getString(R.string.settings_err_import)
             } finally { busy.value = false }
         }
     }
@@ -70,23 +70,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             try {
                 app.awaitResourceMaintenance()
                 val imported = app.mediaRepositories.resources.importDirectory(treeUri, kind)
-                message.value = if (imported.isEmpty()) "所选文件夹中未找到可用的字体文件"
-                else "已从文件夹导入 ${imported.size} 个字体"
+                message.value = if (imported.isEmpty()) app.getString(R.string.settings_import_folder_empty)
+                else app.resources.getQuantityString(R.plurals.settings_import_folder_count, imported.size, imported.size)
             } catch (failure: CancellationException) { throw failure
-            } catch (failure: Exception) { message.value = failure.message ?: "导入文件夹失败"
+            } catch (failure: Exception) { message.value = failure.message ?: app.getString(R.string.settings_err_import_folder)
             } finally { busy.value = false }
         }
     }
 
     fun deleteResource(resource: PlaybackResource) = operation {
         app.deletePlaybackResource(resource.id)
-        message.value = "已删除应用内的导入副本"
+        message.value = app.getString(R.string.settings_resource_deleted)
     }
 
     fun clearMessage() { message.value = null }
 
     private fun operation(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (failure: CancellationException) { throw failure
-        } catch (failure: Exception) { message.value = failure.message ?: "设置保存失败" }
+        } catch (failure: Exception) { message.value = failure.message ?: app.getString(R.string.settings_err_save) }
     }
 }

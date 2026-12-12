@@ -298,6 +298,11 @@ class PlaybackControllerViewModel(
             }
         }
 
+    fun setShuffleEnabled(enabled: Boolean) =
+        withControllerCommand(Player.COMMAND_SET_SHUFFLE_MODE) { active ->
+            active.shuffleModeEnabled = enabled
+        }
+
     fun selectQueueItem(index: Int) = withControllerCommand(Player.COMMAND_SEEK_TO_MEDIA_ITEM) { active ->
         if (index in 0 until active.mediaItemCount) {
             cancelTemporarySpeed()
@@ -574,6 +579,7 @@ class PlaybackControllerViewModel(
                 Player.REPEAT_MODE_ALL -> PlayerRepeatMode.ALL
                 else -> PlayerRepeatMode.OFF
             },
+            shuffleEnabled = player.shuffleModeEnabled,
             canPlayPause = currentItem != null &&
                 player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
             canStop = currentItem != null && player.isCommandAvailable(Player.COMMAND_STOP),
@@ -584,6 +590,8 @@ class PlaybackControllerViewModel(
             canSetVolume = systemVolume.canAdjust && player.isCommandAvailable(Player.COMMAND_SET_VOLUME),
             canSetRepeat = currentItem != null &&
                 player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE),
+            canSetShuffle = currentItem != null &&
+                player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE),
             canRenderVideo = player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE),
             hasVideo = currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 },
             videoAspectRatio = currentTracks.videoDisplayAspectRatio(),

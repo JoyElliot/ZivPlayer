@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.joyelliot.zivplayer.designsystem.*
 import kotlinx.coroutines.delay
@@ -56,6 +58,11 @@ fun FullscreenPlayerScreen(
     onOpenMedia: (() -> Unit)? = null,
     onStop: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
+    onShuffleModeChange: ((Boolean) -> Unit)? = null,
+    audioDelayMs: Int = 0,
+    subtitleDelayMs: Int = 0,
+    onAudioDelayChange: ((Int) -> Unit)? = null,
+    onSubtitleDelayChange: ((Int) -> Unit)? = null,
     statusMessage: String? = null,
     exitDescription: String? = null,
     modifier: Modifier = Modifier,
@@ -214,7 +221,14 @@ fun FullscreenPlayerScreen(
                                 ZivPlaybackIconButton(ZivPlaybackIcon.UNLOCK, stringResource(R.string.player_lock_controls), {
                                     locked = true; unlockVisible = true; interactionRevision++
                                 })
-                                ZivPlaybackTextButton(formatPlaybackSpeed(state.playbackSpeed), { openMenu(PlayerQuickPage.SPEED) }, enabled = state.canSetSpeed)
+                                val speedText = formatPlaybackSpeed(state.playbackSpeed)
+                                val speedDescription = stringResource(R.string.player_speed, speedText)
+                                ZivPlaybackTextButton(
+                                    speedText,
+                                    { openMenu(PlayerQuickPage.SPEED) },
+                                    Modifier.semantics { contentDescription = speedDescription },
+                                    enabled = state.canSetSpeed,
+                                )
                             }
                             Row(Modifier.align(Alignment.CenterEnd)) {
                                 if (videoOptions.isNotEmpty()) ZivPlaybackIconButton(ZivPlaybackIcon.FIT, stringResource(R.string.player_video_fit), { openMenu(PlayerQuickPage.VIDEO) })
@@ -309,7 +323,9 @@ fun FullscreenPlayerScreen(
                     onRepeatModeChange, onSelectTrack, onOpenSubtitle, videoOptions, onVideoOptionSelected,
                     initialPage = page, onQueue = { menuPage = null; onQueue() },
                     onPictureInPicture = onPictureInPicture, onOpenMedia = onOpenMedia, onStop = onStop,
-                    contentInsets = contentInsets)
+                    contentInsets = contentInsets, onShuffleModeChange = onShuffleModeChange,
+                    audioDelayMs = audioDelayMs, subtitleDelayMs = subtitleDelayMs,
+                    onAudioDelayChange = onAudioDelayChange, onSubtitleDelayChange = onSubtitleDelayChange)
             }
         }
     }

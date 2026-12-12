@@ -46,4 +46,14 @@
     <string name="library_back_folders">返回文件夹</string>
     <string name="library_play_all">播放全部</string>
     <string name="library_item_actions">更多操作</string>
+    <string name="library_sort_ascending">升序</string>
+    <string name="library_sort_descending">降序</string>
+    <string name="library_file_details">文件详情</string>
+    <string name="library_detail_path">相对路径</string>
+    <string name="library_detail_type">媒体类型</string>
+    <string name="library_detail_size">文件大小</string>
+    <string name="library_detail_modified">修改时间</string>
+    <string name="library_detail_status">状态</string>
+    <string name="library_detail_unknown">未知</string>
+    <string name="library_detail_normal">常规</string>
 </resources>

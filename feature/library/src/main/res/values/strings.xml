@@ -46,4 +46,14 @@
     <string name="library_back_folders">Folders</string>
     <string name="library_play_all">Play all</string>
     <string name="library_item_actions">More</string>
+    <string name="library_sort_ascending">Ascending</string>
+    <string name="library_sort_descending">Descending</string>
+    <string name="library_file_details">Details</string>
+    <string name="library_detail_path">Path</string>
+    <string name="library_detail_type">Type</string>
+    <string name="library_detail_size">Size</string>
+    <string name="library_detail_modified">Modified</string>
+    <string name="library_detail_status">Status</string>
+    <string name="library_detail_unknown">Unknown</string>
+    <string name="library_detail_normal">Normal</string>
 </resources>

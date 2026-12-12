@@ -24,6 +24,7 @@ enum class SettingsPage(val title: Int, val icon: ZivPlaybackIcon) {
     AUDIO(R.string.settings_audio, ZivPlaybackIcon.AUDIO),
     SUBTITLES(R.string.settings_subtitles, ZivPlaybackIcon.SUBTITLES),
     DIAGNOSTICS(R.string.settings_diagnostics, ZivPlaybackIcon.LIST),
+    ABOUT(R.string.settings_about, ZivPlaybackIcon.INFO),
 }
 
 private enum class SettingsPicker {
@@ -40,6 +41,7 @@ fun SettingsScreen(
     onOpenPage: (SettingsPage) -> Unit,
     onReset: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    onClearPreviewCache: (() -> Unit)? = null,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
     ZivScreen(stringResource(R.string.settings_title), bottomPadding = bottomPadding) {
@@ -59,6 +61,17 @@ fun SettingsScreen(
 
         ZivSettingsGroup(title = stringResource(R.string.settings_group_data)) {
             SettingsNavigationRow(SettingsPage.DIAGNOSTICS, stringResource(R.string.settings_diagnostics_summary), onOpenPage)
+            if (onClearPreviewCache != null) {
+                ZivSettingsDivider()
+                ZivSettingsNavigationRow(
+                    title = stringResource(R.string.settings_clear_preview_cache),
+                    detail = stringResource(R.string.settings_clear_preview_cache_summary),
+                    icon = ZivPlaybackIcon.DELETE,
+                    onClick = onClearPreviewCache,
+                )
+            }
+            ZivSettingsDivider()
+            SettingsNavigationRow(SettingsPage.ABOUT, stringResource(R.string.settings_about_summary), onOpenPage)
         }
 
         Spacer(Modifier.height(4.dp))
@@ -278,7 +291,10 @@ fun SettingsDetailScreen(
             }
 
             SettingsPage.SUBTITLES -> {
-                ZivSettingsGroup(title = stringResource(R.string.settings_section_sub_style)) {
+                ZivSettingsGroup(
+                    title = stringResource(R.string.settings_section_sub_style),
+                    footer = stringResource(R.string.settings_sub_ass_scope_hint),
+                ) {
                     SubtitleStylePreviewCard(options)
                     ZivSettingsDivider()
                     ZivSegmentedRow(
@@ -294,11 +310,16 @@ fun SettingsDetailScreen(
                         },
                     )
                     ZivSettingsDivider()
-                    ZivToggleRow(
+                    SettingSliderRow(
                         title = stringResource(R.string.settings_sub_border),
-                        checked = options.subtitleBorderSize > 0,
-                        onCheckedChange = { enabled ->
-                            onUpdate { it.copy(options = it.options.copy(subtitleBorderSize = if (enabled) 3 else 0)) }
+                        value = options.subtitleBorderSize,
+                        range = 0..6,
+                        step = 1,
+                        suffix = "px",
+                        resetValue = 3,
+                        collapsible = true,
+                        onChanged = { changed ->
+                            onUpdate { it.copy(options = it.options.copy(subtitleBorderSize = changed)) }
                         },
                     )
                     ZivSettingsDivider()
@@ -441,6 +462,7 @@ fun SettingsDetailScreen(
             }
 
             SettingsPage.DIAGNOSTICS -> error("Diagnostics uses DiagnosticsScreen")
+            SettingsPage.ABOUT -> error("About uses AboutScreen")
         }
     }
 
@@ -581,7 +603,8 @@ private fun ResourceItemRow(
     val kindName = stringResource(
         when (resource.kind) {
             PlaybackResourceKind.FONT -> R.string.settings_resource_kind_font
-            PlaybackResourceKind.SUBTITLE, PlaybackResourceKind.SHADER -> R.string.settings_resource_kind_subtitle
+            PlaybackResourceKind.SUBTITLE -> R.string.settings_resource_kind_subtitle
+            PlaybackResourceKind.SHADER -> R.string.settings_resource_kind_shader
         },
     )
     ZivResourceRow(

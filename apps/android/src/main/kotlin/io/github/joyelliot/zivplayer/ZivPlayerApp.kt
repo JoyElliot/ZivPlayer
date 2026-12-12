@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.movableContentOf
@@ -65,6 +66,7 @@ import io.github.joyelliot.zivplayer.feature.library.LibraryMediaKind
 import io.github.joyelliot.zivplayer.feature.settings.SettingsDetailScreen
 import io.github.joyelliot.zivplayer.feature.settings.SettingsPage
 import io.github.joyelliot.zivplayer.feature.settings.SettingsScreen
+import io.github.joyelliot.zivplayer.feature.settings.AboutScreen
 import io.github.joyelliot.zivplayer.feature.settings.DiagnosticsScreen
 import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
@@ -90,6 +92,7 @@ import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
@@ -130,11 +133,14 @@ fun ZivPlayerApp(
     brightness: Float? = null,
     onBrightnessChange: (Float) -> Unit = {},
     onRepeatModeChange: (PlayerRepeatMode) -> Unit = {},
+    onShuffleModeChange: ((Boolean) -> Unit)? = null,
+    externalOpenRevision: Int = 0,
     onSelectTrack: (PlayerTrackKind, String?) -> Unit = { _, _ -> },
     onBeginSubtitleSelection: () -> Boolean = { false },
     onSubtitleSelected: (Uri?) -> Unit = {},
     onOpenRecent: (String) -> Unit = {},
     onForgetRecent: (String) -> Unit = {},
+    onClearRecentHistory: (() -> Unit)? = null,
     library: LibraryViewModel? = null,
     settings: SettingsViewModel? = null,
     fullscreen: Boolean = false,
@@ -201,7 +207,19 @@ fun ZivPlayerApp(
     val libraryBackHandlers = remember { mutableStateMapOf<AppDestination, (() -> Unit)?>() }
     val libraryBack = libraryBackHandlers[destination]
     val focusManager = LocalFocusManager.current
+    var handledExternalOpenRevision by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(externalOpenRevision) {
+        if (externalOpenRevision > handledExternalOpenRevision) {
+            handledExternalOpenRevision = externalOpenRevision
+            collapseRequested = false
+            playerOpen = true
+            openingPending = false
+            presentation.animateTo(true, rotating = fullscreen)
+        }
+    }
     fun selectHome(page: AppDestination) {
+        library?.clearMessage()
+        settings?.clearMessage()
         homePages.navigate(homeDestinations.indexOf(page))
     }
     fun openPlayerFrom(page: AppDestination, sourceUri: String? = null, mediaId: String? = null,
@@ -589,16 +607,28 @@ fun ZivPlayerApp(
                                                     ?: if (frozenDock?.historyUnavailable ?: historyUnavailable) stringResource(R.string.media_history_unavailable) else null,
                                                 bottomPadding = bottomPadding, active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                                 historyPreview = { MediaPreview(it.previewRequest(), it.mediaId, origins = previewOrigins.takeIf { page == homePages.selectedPage },
-                                                    active = homeInteractive && page == homePages.selectedPage) })
-                                            AppDestination.SETTINGS -> SettingsScreen(
-                                                message = configurationMessage ?: settings?.message?.value,
-                                                onOpenPage = {
-                                                    homePages.snapToPage(homeDestinations.indexOf(AppDestination.SETTINGS))
-                                                    settingsPages.push(it.name)
-                                                },
-                                                onReset = { settings?.update { PlayerPreferences() } },
-                                                bottomPadding = bottomPadding,
-                                            )
+                                                    active = homeInteractive && page == homePages.selectedPage) },
+                                                onClearHistory = onClearRecentHistory)
+                                            AppDestination.SETTINGS -> {
+                                                var cacheNotice by remember { mutableStateOf<String?>(null) }
+                                                val context = LocalContext.current
+                                                val clearedText = stringResource(io.github.joyelliot.zivplayer.feature.settings.R.string.settings_preview_cache_cleared)
+                                                SettingsScreen(
+                                                    message = cacheNotice ?: configurationMessage ?: settings?.message?.value,
+                                                    onOpenPage = {
+                                                        homePages.snapToPage(homeDestinations.indexOf(AppDestination.SETTINGS))
+                                                        settingsPages.push(it.name)
+                                                    },
+                                                    onReset = { settings?.update { PlayerPreferences() } },
+                                                    bottomPadding = bottomPadding,
+                                                    onClearPreviewCache = {
+                                                        presentationScope.launch {
+                                                            MediaPreviewLoader.clearCache(context)
+                                                            cacheNotice = clearedText
+                                                        }
+                                                    },
+                                                )
+                                            }
                                             AppDestination.PLAYER -> Unit
                                         }
                                     }
@@ -606,18 +636,26 @@ fun ZivPlayerApp(
                             }
                         }, page = { entry ->
                             val page = SettingsPage.entries.firstOrNull { it.name == entry.route } ?: SettingsPage.GENERAL
-                            if (page == SettingsPage.DIAGNOSTICS) DiagnosticsScreen(
-                                snapshot = diagnostics, device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}",
-                                message = diagnosticsMessage, onBack = { settingsPages.pop() }, onExport = onExportDiagnostics,
-                            ) else SettingsDetailScreen(
-                                page = page, value = preferences, resources = settings?.resources?.value.orEmpty(),
-                                message = configurationMessage ?: settings?.message?.value, busy = settings?.busy?.value ?: false,
-                                onUpdate = { settings?.update(it) },
-                                onImport = { kind -> importKind = kind; importResource.launch(arrayOf("*/*")) },
-                                onImportFolder = { kind -> importKind = kind; importResourceFolder.launch(Unit) },
-                                onDelete = { settings?.deleteResource(it) }, onBack = { settingsPages.pop() },
-                                onOpenPage = { settingsPages.push(it.name) },
-                            )
+                            when (page) {
+                                SettingsPage.DIAGNOSTICS -> DiagnosticsScreen(
+                                    snapshot = diagnostics, device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}",
+                                    message = diagnosticsMessage, onBack = { settingsPages.pop() }, onExport = onExportDiagnostics,
+                                )
+                                SettingsPage.ABOUT -> AboutScreen(
+                                    versionName = BuildConfig.VERSION_NAME,
+                                    engineSummary = diagnostics?.engineVersion?.let { "$it + libass" } ?: "Media3 ExoPlayer + libass",
+                                    onBack = { settingsPages.pop() },
+                                )
+                                else -> SettingsDetailScreen(
+                                    page = page, value = preferences, resources = settings?.resources?.value.orEmpty(),
+                                    message = configurationMessage ?: settings?.message?.value, busy = settings?.busy?.value ?: false,
+                                    onUpdate = { settings?.update(it) },
+                                    onImport = { kind -> importKind = kind; importResource.launch(arrayOf("*/*")) },
+                                    onImportFolder = { kind -> importKind = kind; importResourceFolder.launch(Unit) },
+                                    onDelete = { settings?.deleteResource(it) }, onBack = { settingsPages.pop() },
+                                    onOpenPage = { settingsPages.push(it.name) },
+                                )
+                            }
                         })
                     }
                     Box(Modifier.matchParentSize().graphicsLayer {
@@ -756,6 +794,11 @@ fun ZivPlayerApp(
                                 onPictureInPicture = onEnterPictureInPicture,
                                 onOpenMedia = { openMedia.launch(arrayOf("video/*", "audio/*")) }, onStop = onStop,
                                 onRetry = onRetry,
+                                onShuffleModeChange = onShuffleModeChange,
+                                audioDelayMs = preferences.options.audioDelayMs,
+                                subtitleDelayMs = preferences.options.subtitleDelayMs,
+                                onAudioDelayChange = settings?.let { vm -> { ms -> vm.update { it.copy(options = it.options.copy(audioDelayMs = ms)) } } },
+                                onSubtitleDelayChange = settings?.let { vm -> { ms -> vm.update { it.copy(options = it.options.copy(subtitleDelayMs = ms)) } } },
                                 statusMessage = selectionNotice?.toUserMessage(),
                                 exitDescription = stringResource(if (playerReturnDestination in listOf(AppDestination.VIDEO, AppDestination.AUDIO))
                                     io.github.joyelliot.zivplayer.feature.library.R.string.library_back_folders

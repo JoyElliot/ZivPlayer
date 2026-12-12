@@ -230,6 +230,35 @@ class MediaSelectionViewModel(
         }
     }
 
+    fun clearRecentHistory() {
+        val ids = mutableRecentMedia.value.map { it.mediaId }
+        if (ids.isEmpty()) return
+        val requestId = beginMediaOperation()
+        mediaOperationJob = viewModelScope.launch {
+            val notice = try {
+                var orphanedGrant = false
+                for (id in ids) {
+                    val result = dependencies.mediaDocumentRegistrar.forget(MediaId(id))
+                    if (result == MediaDocumentForgetResult.REMOVED_WITH_ORPHANED_GRANT) {
+                        orphanedGrant = true
+                    }
+                }
+                if (dependencies.documentTreeLibrary.releaseUnusedTreeGrants() > 0) {
+                    orphanedGrant = true
+                }
+                if (orphanedGrant) MediaSelectionNotice.HISTORY_FORGOTTEN_WITH_ORPHANED_GRANT
+                else MediaSelectionNotice.HISTORY_FORGOTTEN
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                MediaSelectionNotice.HISTORY_FORGET_FAILED
+            }
+            if (requestId == latestRequestId) {
+                mutableNotice.value = notice
+            }
+        }
+    }
+
     fun onPlaybackConsumed(requestId: Long) {
         if (mutablePendingPlayback.value?.requestId == requestId) {
             mutablePendingPlayback.value = null
@@ -345,5 +374,5 @@ private fun RecentMedia.toUiItem(): RecentMediaUiItem {
 
 private fun String?.cleanText(): String? = this?.takeUnless(String::isBlank)
 
-private const val RECENT_MEDIA_LIMIT = 6
+private const val RECENT_MEDIA_LIMIT = 200
 private const val METADATA_SEPARATOR = " · "

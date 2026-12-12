@@ -30,6 +30,7 @@
     <string name="player_recent_resume">Resume at %1$s</string>
     <string name="player_recent_open">Open</string>
     <string name="player_recent_forget">Forget</string>
+    <string name="player_recent_item_actions">Options for %1$s</string>
     <string name="player_audio_tracks">Audio tracks</string>
     <string name="player_subtitles">Subtitles</string>
     <string name="player_no_tracks">No tracks available</string>
@@ -70,4 +71,13 @@
     <string name="player_history_title">Playback history</string>
     <string name="player_queue_current">Now playing</string>
     <string name="player_retry">Retry</string>
+    <string name="player_shuffle_on">Shuffle on</string>
+    <string name="player_shuffle_off">Shuffle off</string>
+    <string name="player_audio_delay">Audio delay</string>
+    <string name="player_subtitle_delay">Subtitle delay</string>
+    <string name="player_delay_reset">Reset</string>
+    <string name="player_history_clear">Clear history</string>
+    <string name="player_history_clear_confirm">Remove all playback history records and release their unused document grants?</string>
+    <string name="player_history_view_all">View all history (%1$d)</string>
+    <string name="player_cancel">Cancel</string>
 </resources>

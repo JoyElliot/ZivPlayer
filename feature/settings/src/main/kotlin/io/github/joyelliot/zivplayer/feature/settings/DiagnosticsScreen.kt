@@ -53,6 +53,14 @@ fun DiagnosticsScreen(
                 stringResource(R.string.diagnostics_decoder) to (data.decoder ?: missing),
                 stringResource(R.string.diagnostics_video_codec) to (data.videoCodec ?: missing),
                 stringResource(R.string.diagnostics_audio_codec) to (data.audioCodec ?: missing),
+                stringResource(R.string.diagnostics_video_output) to (data.videoOutput ?: missing),
+                stringResource(R.string.diagnostics_audio_output) to (data.audioOutput ?: missing),
+                stringResource(R.string.diagnostics_hardware_interop) to (data.hardwareInterop ?: missing),
+                stringResource(R.string.diagnostics_audio_offloaded) to when (data.audioOffloaded) {
+                    true -> stringResource(R.string.diagnostics_yes)
+                    false -> stringResource(R.string.diagnostics_no)
+                    null -> missing
+                },
             ),
         )
 

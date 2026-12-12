@@ -61,7 +61,7 @@ internal fun LazyListScope.recentMediaItems(
             modifier = Modifier.testTag("history_${item.mediaId}"),
             leading = preview?.let { render -> { render(item) } },
         ) {
-            ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.player_quick_menu), { onActions(item) })
+            ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.player_recent_item_actions, item.title), { onActions(item) })
         }
     }
 }

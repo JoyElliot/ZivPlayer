@@ -36,8 +36,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -72,8 +74,17 @@ class MainActivity : ComponentActivity() {
         PendingIntent.getBroadcast(this, 1, Intent(PIP_TOGGLE_ACTION).setPackage(packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
-    private val pipPlayAction by lazy { pipAction(android.R.drawable.ic_media_play) }
-    private val pipPauseAction by lazy { pipAction(android.R.drawable.ic_media_pause) }
+    private val pipPrevIntent by lazy {
+        PendingIntent.getBroadcast(this, 2, Intent(PIP_PREV_ACTION).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+    private val pipNextIntent by lazy {
+        PendingIntent.getBroadcast(this, 3, Intent(PIP_NEXT_ACTION).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+    private val pipPlayAction by lazy { pipAction(android.R.drawable.ic_media_play, R.string.app_play_pause, pipToggleIntent) }
+    private val pipPauseAction by lazy { pipAction(android.R.drawable.ic_media_pause, R.string.app_play_pause, pipToggleIntent) }
+    private var externalOpenRevision by mutableIntStateOf(0)
     private var stoppedPlaybackCheck: Job? = null
     private var started by mutableStateOf(false)
     private var windowFocused by mutableStateOf(false)
@@ -95,7 +106,17 @@ class MainActivity : ComponentActivity() {
     }
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == PIP_TOGGLE_ACTION) playbackController.togglePlayPause()
+            when (intent?.action) {
+                PIP_TOGGLE_ACTION -> playbackController.togglePlayPause()
+                PIP_PREV_ACTION -> {
+                    mediaSelection.cancelPendingPlayback()
+                    playbackController.previous()
+                }
+                PIP_NEXT_ACTION -> {
+                    mediaSelection.cancelPendingPlayback()
+                    playbackController.next()
+                }
+            }
         }
     }
 
@@ -118,7 +139,13 @@ class MainActivity : ComponentActivity() {
         }
         pendingDiagnosticJson = savedInstanceState?.getString("pending-diagnostics-export")
         if (!inPictureInPicture) changeFullscreen(fullscreen)
-        ContextCompat.registerReceiver(this, pipReceiver, IntentFilter(PIP_TOGGLE_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val pipFilter = IntentFilter().apply {
+            addAction(PIP_TOGGLE_ACTION)
+            addAction(PIP_PREV_ACTION)
+            addAction(PIP_NEXT_ACTION)
+        }
+        ContextCompat.registerReceiver(this, pipReceiver, pipFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (savedInstanceState == null) handleIncomingMediaIntent(intent)
         enableEdgeToEdge()
         setContent {
             val playing = playbackController.playerState.value.playWhenReady
@@ -140,11 +167,8 @@ class MainActivity : ComponentActivity() {
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
                 bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (hideSystemBars) {
-                    // The rotation-animation hint requires an opaque fullscreen window.
-                    window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
                     bars.hide(WindowInsetsCompat.Type.systemBars())
                 } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
                     bars.show(WindowInsetsCompat.Type.systemBars())
                 }
             }
@@ -155,7 +179,11 @@ class MainActivity : ComponentActivity() {
                     screenBrightness = desiredBrightness
                 }
             }
-            LaunchedEffect(playing, hasVideo, canRenderVideo, aspectRatio, preferences.autoPictureInPicture, settings.loaded.value, playerVisible) { updatePipParameters() }
+            val canPrevious = playbackController.playerState.value.canPrevious
+            val canNext = playbackController.playerState.value.canNext
+            val queueSize = playbackController.playerState.value.queue.size
+            LaunchedEffect(playing, hasVideo, canRenderVideo, aspectRatio, canPrevious, canNext, queueSize,
+                preferences.autoPictureInPicture, settings.loaded.value, playerVisible) { updatePipParameters() }
             ZivPlayerApp(
                 library = library,
                 settings = settings,
@@ -267,6 +295,8 @@ class MainActivity : ComponentActivity() {
                 brightness = playbackBrightness ?: systemBrightness,
                 onBrightnessChange = { playbackBrightness = it.coerceIn(0f, 1f) },
                 onRepeatModeChange = playbackController::setRepeatMode,
+                onShuffleModeChange = playbackController::setShuffleEnabled,
+                externalOpenRevision = externalOpenRevision,
                 onSelectTrack = playbackController::selectTrack,
                 onBeginSubtitleSelection = playbackController::beginSubtitleSelection,
                 onSubtitleSelected = playbackController::onSubtitleSelected,
@@ -278,6 +308,7 @@ class MainActivity : ComponentActivity() {
                     )
                 },
                 onForgetRecent = mediaSelection::forgetRecent,
+                onClearRecentHistory = mediaSelection::clearRecentHistory,
             )
         }
     }
@@ -353,14 +384,25 @@ class MainActivity : ComponentActivity() {
 
     private fun pipSupported() = hasPipSupport
 
-    private fun pipAction(icon: Int) = RemoteAction(Icon.createWithResource(this, icon),
-        getString(R.string.app_play_pause), getString(R.string.app_play_pause), pipToggleIntent)
+    private fun pipAction(icon: Int, labelRes: Int, intent: PendingIntent, enabled: Boolean = true) =
+        RemoteAction(Icon.createWithResource(this, icon), getString(labelRes), getString(labelRes), intent).apply {
+            isEnabled = enabled
+        }
 
     private fun pipParameters(): PictureInPictureParams {
         val state = playbackController.playerState.value
-        val action = if (state.playWhenReady) pipPauseAction else pipPlayAction
+        val playPause = if (state.playWhenReady) pipPauseAction else pipPlayAction
+        val actions = if (state.queue.size > 1) {
+            listOf(
+                pipAction(android.R.drawable.ic_media_previous, R.string.app_previous, pipPrevIntent, state.canPrevious),
+                playPause,
+                pipAction(android.R.drawable.ic_media_next, R.string.app_next, pipNextIntent, state.canNext),
+            )
+        } else {
+            listOf(playPause)
+        }
         val ratio = state.videoAspectRatio.coerceIn(0.42f, 2.38f)
-        return PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 10_000).roundToInt(), 10_000)).setActions(listOf(action)).apply {
+        return PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 10_000).roundToInt(), 10_000)).setActions(actions).apply {
             videoBounds?.let(::setSourceRectHint)
             setAutoEnterEnabled(settings.loaded.value && settings.preferences.value.autoPictureInPicture &&
                 videoPresentationReady && videoAlignedWithWindow && playerVisible && state.hasVideo && state.canRenderVideo && state.playWhenReady)
@@ -513,6 +555,22 @@ class MainActivity : ComponentActivity() {
         return handled
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingMediaIntent(intent)
+    }
+
+    private fun handleIncomingMediaIntent(intent: Intent?) {
+        val selection = extractIncomingMediaSelection(intent) ?: return
+        playbackController.cancelTemporarySpeed()
+        mediaSelection.onDocumentSelected(
+            selection = selection,
+            hasObservedCompletion = playbackController::hasObservedCompletion,
+        )
+        externalOpenRevision++
+    }
+
     private fun maybeRequestNotificationPermission() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getSharedPreferences(RUNTIME_PROMPT_PREFS, MODE_PRIVATE)
@@ -528,7 +586,21 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val PIP_TOGGLE_ACTION = "io.github.joyelliot.zivplayer.PIP_TOGGLE"
+        const val PIP_PREV_ACTION = "io.github.joyelliot.zivplayer.PIP_PREV"
+        const val PIP_NEXT_ACTION = "io.github.joyelliot.zivplayer.PIP_NEXT"
         const val RUNTIME_PROMPT_PREFS = "ziv_runtime_prompts"
         const val KEY_NOTIFICATIONS_PROMPTED = "notifications_prompted"
     }
+}
+
+internal fun extractIncomingMediaSelection(intent: Intent?): OpenMediaDocumentResult? {
+    if (intent == null) return null
+    val uri = when (intent.action) {
+        Intent.ACTION_VIEW -> intent.data
+        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        else -> null
+    } ?: return null
+    if (uri.scheme !in setOf("content", "file")) return null
+    return OpenMediaDocumentResult(uri = uri, resultFlags = intent.flags)
 }

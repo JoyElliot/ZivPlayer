@@ -44,6 +44,11 @@ fun PlayerQuickMenu(
     onOpenMedia: (() -> Unit)? = null,
     onStop: (() -> Unit)? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    onShuffleModeChange: ((Boolean) -> Unit)? = null,
+    audioDelayMs: Int = 0,
+    subtitleDelayMs: Int = 0,
+    onAudioDelayChange: ((Int) -> Unit)? = null,
+    onSubtitleDelayChange: ((Int) -> Unit)? = null,
 ) {
     var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
     val title = stringResource(when (page) {
@@ -112,6 +117,13 @@ fun PlayerQuickMenu(
                                 modifier = Modifier.weight(1f),
                                 enabled = onQueue != null,
                             ) { onQueue?.invoke() }
+                        }
+                        if (onShuffleModeChange != null) {
+                            ActionRow(
+                                icon = ZivPlaybackIcon.SHUFFLE,
+                                label = stringResource(if (state.shuffleEnabled) R.string.player_shuffle_on else R.string.player_shuffle_off),
+                                enabled = state.canSetShuffle,
+                            ) { onShuffleModeChange(!state.shuffleEnabled) }
                         }
 
                         Column(
@@ -201,10 +213,32 @@ fun PlayerQuickMenu(
                         if (tracks.isEmpty()) ZivPlaybackText(stringResource(R.string.player_no_tracks), Modifier.padding(12.dp), secondary = true)
                         if (kind == PlayerTrackKind.SUBTITLE) ChoiceRow(stringResource(R.string.player_subtitles_off), tracks.none { it.selected }, state.canSelectTracks) { onSelectTrack(kind, null) }
                         tracks.forEach { track -> ChoiceRow(track.label, track.selected, state.canSelectTracks) { onSelectTrack(kind, track.id) } }
+                        if (kind == PlayerTrackKind.AUDIO && onAudioDelayChange != null) {
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                            QuickDelayAdjuster(
+                                title = stringResource(R.string.player_audio_delay),
+                                valueMs = audioDelayMs,
+                                range = -10_000..10_000,
+                                fineStep = 50,
+                                coarseStep = 500,
+                                onChange = onAudioDelayChange,
+                            )
+                        }
                         if (kind == PlayerTrackKind.SUBTITLE) {
                             Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
                             ActionRow(ZivPlaybackIcon.FOLDER, stringResource(R.string.player_open_subtitle), state.canAddSubtitle) { onDismiss(); onOpenSubtitle() }
                             state.subtitleMessage?.let { ZivPlaybackText(it, Modifier.padding(12.dp), secondary = true) }
+                            if (onSubtitleDelayChange != null) {
+                                Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                QuickDelayAdjuster(
+                                    title = stringResource(R.string.player_subtitle_delay),
+                                    valueMs = subtitleDelayMs,
+                                    range = -60_000..60_000,
+                                    fineStep = 100,
+                                    coarseStep = 1_000,
+                                    onChange = onSubtitleDelayChange,
+                                )
+                            }
                         }
                     }
                     PlayerQuickPage.VIDEO -> videoOptions.forEach { option -> ChoiceRow(option.label, option.selected) { onVideoOptionSelected(option.id) } }
@@ -271,5 +305,52 @@ private fun ChoiceRow(label: String, checked: Boolean, enabled: Boolean = true, 
         verticalAlignment = Alignment.CenterVertically) {
         ZivPlaybackText(label, Modifier.weight(1f), secondary = !enabled, maxLines = 3)
         if (checked) ZivPlaybackGlyph(ZivPlaybackIcon.CHECK, Modifier.padding(start = 12.dp).size(20.dp))
+    }
+}
+
+@Composable
+private fun QuickDelayAdjuster(
+    title: String,
+    valueMs: Int,
+    range: IntRange,
+    fineStep: Int,
+    coarseStep: Int,
+    onChange: (Int) -> Unit,
+) {
+    val valueText = if (valueMs > 0) "+$valueMs ms" else "$valueMs ms"
+    val coarseLabel = if (coarseStep >= 1000) "${coarseStep / 1000}s" else "$coarseStep"
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ZivPlaybackText(title, Modifier.weight(1f))
+            ZivPlaybackText(valueText, secondary = true, compact = true)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "−$coarseLabel" to (valueMs - coarseStep).coerceIn(range),
+                "−$fineStep" to (valueMs - fineStep).coerceIn(range),
+                stringResource(R.string.player_delay_reset) to 0,
+                "+$fineStep" to (valueMs + fineStep).coerceIn(range),
+                "+$coarseLabel" to (valueMs + coarseStep).coerceIn(range),
+            ).forEach { (label, target) ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable(role = Role.Button) { onChange(target) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ZivPlaybackText(label, compact = true, maxLines = 1, textAlign = TextAlign.Center)
+                }
+            }
+        }
     }
 }

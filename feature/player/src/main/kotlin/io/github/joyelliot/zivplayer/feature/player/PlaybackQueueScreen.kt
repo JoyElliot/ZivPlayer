@@ -32,8 +32,10 @@ fun PlaybackQueueScreen(
     bottomPadding: Dp = 0.dp,
     active: Boolean = true,
     historyPreview: (@Composable (RecentMediaUiItem) -> Unit)? = null,
+    onClearHistory: (() -> Unit)? = null,
 ) {
     var actionItem by remember { mutableStateOf<RecentMediaUiItem?>(null) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(QueueTab.QUEUE) }
     var previousQueueNonEmpty by rememberSaveable { mutableStateOf(state.queue.isNotEmpty()) }
     LaunchedEffect(state.queue.isNotEmpty()) {
@@ -43,10 +45,14 @@ fun PlaybackQueueScreen(
         }
         previousQueueNonEmpty = nonEmpty
     }
-    LaunchedEffect(active) { if (!active) actionItem = null }
+    LaunchedEffect(active) { if (!active) { actionItem = null; confirmClearHistory = false } }
 
     ZivLibrarySurface(Modifier.fillMaxSize().windowInsetsPadding(ZivInsets.safeDrawing)) {
-        ZivPageHeader(stringResource(R.string.player_queue_title))
+        ZivPageHeader(stringResource(R.string.player_queue_title)) {
+            if (selectedTab == QueueTab.HISTORY && history.isNotEmpty() && onClearHistory != null) {
+                ZivLibraryIconButton(ZivPlaybackIcon.DELETE, stringResource(R.string.player_history_clear), { confirmClearHistory = true })
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -84,7 +90,18 @@ fun PlaybackQueueScreen(
                         item("history_heading") {
                             QueueSectionHeading(stringResource(R.string.player_history_title))
                         }
-                        recentMediaItems(history, onOpenHistory, historyPreview) { actionItem = it }
+                        recentMediaItems(history.take(6), onOpenHistory, historyPreview) { actionItem = it }
+                        if (history.size > 6) {
+                            item("view_all_history") {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    ZivSecondaryButton(
+                                        text = stringResource(R.string.player_history_view_all, history.size),
+                                        onClick = { selectedTab = QueueTab.HISTORY },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     items(state.queue, key = { "queue_${it.index}" }) { item ->
@@ -105,6 +122,20 @@ fun PlaybackQueueScreen(
         }
     }
     RecentMediaActions(actionItem.takeIf { active }, { actionItem = null }, onForgetHistory)
+    if (confirmClearHistory && active && onClearHistory != null) {
+        ZivConfirmDialog(
+            title = stringResource(R.string.player_history_clear),
+            message = stringResource(R.string.player_history_clear_confirm),
+            confirmText = stringResource(R.string.player_history_clear),
+            cancelText = stringResource(R.string.player_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmClearHistory = false
+                onClearHistory()
+            },
+            onDismiss = { confirmClearHistory = false },
+        )
+    }
 }
 
 @Composable

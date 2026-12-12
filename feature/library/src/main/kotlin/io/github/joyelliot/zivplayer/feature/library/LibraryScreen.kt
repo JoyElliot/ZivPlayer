@@ -24,12 +24,14 @@ import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.designsystem.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 private enum class Filter { FOLDERS, ALL, VIDEO, AUDIO, FAVORITES, HIDDEN }
 enum class LibraryMediaKind { VIDEO, AUDIO }
 private enum class Sort { NAME, MODIFIED, SIZE }
-private enum class Menu { HOME, SORT, MANAGE, MEDIA, FOLDER }
+private enum class Menu { HOME, SORT, MANAGE, MEDIA, MEDIA_INFO, FOLDER }
 private const val MAX_LIBRARY_QUEUE_ITEMS = 500
 private data class LibrarySnapshot(val request: Any, val media: List<LibraryMedia>, val directories: List<LibraryDirectory>)
 
@@ -56,6 +58,7 @@ fun LibraryScreen(
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(Filter.FOLDERS) }
     var sort by rememberSaveable { mutableStateOf(Sort.NAME) }
+    var sortDescending by rememberSaveable { mutableStateOf(false) }
     var selectedFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPath by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf<Menu?>(null) }
@@ -63,7 +66,7 @@ fun LibraryScreen(
     var actionMedia by remember { mutableStateOf<LibraryMedia?>(null) }
     LaunchedEffect(active) { if (!active) { menu = null; actionFolder = null; actionMedia = null } }
     val selectedFolder = folders.firstOrNull { it.id == selectedFolderId }
-    val browseMedia = selectedFolderId != null || filter != Filter.FOLDERS
+    val browseMedia = selectedFolderId != null || filter != Filter.FOLDERS || search.isNotBlank()
     fun backToFolders() { selectedFolderId = null; selectedPath = ""; search = ""; searching = false; filter = Filter.FOLDERS }
     fun browseBack() {
         if (searching) { search = ""; searching = false } else backToFolders()
@@ -75,7 +78,7 @@ fun LibraryScreen(
     LaunchedEffect(foldersLoaded, folders, selectedFolderId) {
         if (foldersLoaded && selectedFolderId != null && selectedFolder == null) backToFolders()
     }
-    val request = remember(media, folders, search, filter, sort, selectedFolderId, selectedPath, mediaKind) { Any() }
+    val request = remember(media, folders, search, filter, sort, sortDescending, selectedFolderId, selectedPath, mediaKind) { Any() }
     val projection by produceState<LibrarySnapshot?>(null, request) {
         value = withContext(Dispatchers.Default) {
             val query = search.trim()
@@ -93,9 +96,18 @@ fun LibraryScreen(
                     }
             }
             val shown = when (sort) {
-                Sort.NAME -> selected.sortedWith(compareBy<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.relativePath }.thenBy { it.sourceUri.value })
-                Sort.MODIFIED -> selected.sortedWith(compareByDescending<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value })
-                Sort.SIZE -> selected.sortedWith(compareByDescending<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value })
+                Sort.NAME -> selected.sortedWith(
+                    if (sortDescending) compareByDescending<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenByDescending { it.relativePath }.thenBy { it.sourceUri.value }
+                    else compareBy<LibraryMedia, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.relativePath }.thenBy { it.sourceUri.value },
+                )
+                Sort.MODIFIED -> selected.sortedWith(
+                    if (sortDescending) compareBy<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value }
+                    else compareByDescending<LibraryMedia> { it.modifiedEpochMs ?: 0L }.thenBy { it.sourceUri.value },
+                )
+                Sort.SIZE -> selected.sortedWith(
+                    if (sortDescending) compareBy<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value }
+                    else compareByDescending<LibraryMedia> { it.sizeBytes ?: 0L }.thenBy { it.sourceUri.value },
+                )
             }
             val grouped = libraryDirectories(folders, shown)
             // Empty grants remain reachable, so failed or unscanned folders can be repaired.
@@ -104,9 +116,18 @@ fun LibraryScreen(
                 .map { LibraryDirectory(it, "", emptyList()) }
             val all = grouped + empty
             val directories = when (sort) {
-                Sort.NAME -> all.sortedWith(compareBy<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key })
-                Sort.MODIFIED -> all.sortedWith(compareByDescending<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key })
-                Sort.SIZE -> all.sortedWith(compareByDescending<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key })
+                Sort.NAME -> all.sortedWith(
+                    if (sortDescending) compareByDescending<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key }
+                    else compareBy<LibraryDirectory, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.key },
+                )
+                Sort.MODIFIED -> all.sortedWith(
+                    if (sortDescending) compareBy<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key }
+                    else compareByDescending<LibraryDirectory> { it.media.maxOfOrNull { file -> file.modifiedEpochMs ?: 0L } ?: 0L }.thenBy { it.key },
+                )
+                Sort.SIZE -> all.sortedWith(
+                    if (sortDescending) compareBy<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key }
+                    else compareByDescending<LibraryDirectory> { it.media.sumOf { file -> file.sizeBytes ?: 0L } }.thenBy { it.key },
+                )
             }
             LibrarySnapshot(request, shown, directories)
         }
@@ -118,7 +139,7 @@ fun LibraryScreen(
     val directories = currentProjection?.directories.orEmpty()
     val loading = !foldersLoaded || currentProjection == null
     val listState = rememberLazyListState()
-    val scrollKey = listOf(selectedFolderId.orEmpty(), selectedPath, filter.name, search, sort.name)
+    val scrollKey = listOf(selectedFolderId.orEmpty(), selectedPath, filter.name, search, sort.name, sortDescending.toString())
     var previousScrollKey by rememberSaveable { mutableStateOf(scrollKey) }
     LaunchedEffect(scrollKey) {
         if (previousScrollKey != scrollKey) { listState.scrollToItem(0); previousScrollKey = scrollKey }
@@ -126,6 +147,7 @@ fun LibraryScreen(
     val pageTitle = selectedFolder?.let { selectedPath.substringAfterLast('/').ifBlank { it.name } }
         ?: stringResource(when {
             filter == Filter.HIDDEN -> R.string.library_hidden
+            filter == Filter.FAVORITES -> R.string.library_favorites
             mediaKind == LibraryMediaKind.VIDEO -> R.string.library_video
             mediaKind == LibraryMediaKind.AUDIO -> R.string.library_audio
             filter == Filter.FOLDERS -> R.string.library_title
@@ -143,20 +165,21 @@ fun LibraryScreen(
             ZivTextField(search, { search = it.take(200) }, stringResource(R.string.library_search), Modifier.weight(1f))
             ZivLibraryIconButton(ZivPlaybackIcon.CLOSE, stringResource(R.string.library_close_search), { searching = false; search = "" })
         } else ZivSearchEntry(stringResource(R.string.library_search), { searching = true }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        if (selectedFolderId == null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Filter.entries
-                    .filter { mediaKind == null || it !in listOf(Filter.VIDEO, Filter.AUDIO) }
-                    .forEach { item ->
-                        ZivLibraryChip(stringResource(item.label()), filter == item) { filter = item }
-                    }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val availableFilters = Filter.entries.filter {
+                (mediaKind == null || it !in listOf(Filter.VIDEO, Filter.AUDIO)) &&
+                    (selectedFolderId == null || it != Filter.FOLDERS)
+            }
+            availableFilters.forEach { item ->
+                val chipSelected = if (selectedFolderId != null && filter == Filter.FOLDERS) item == Filter.ALL else filter == item
+                ZivLibraryChip(stringResource(item.label()), chipSelected) { filter = item }
             }
         }
         if (scanningFolderId != null) {
@@ -187,7 +210,10 @@ fun LibraryScreen(
                 ZivPlayAllButton(
                     label = playAllLabel,
                     enabled = shown.isNotEmpty(),
-                    onClick = { onOpenQueue(shown.toList(), 0) },
+                    onClick = {
+                        val (window, startIdx) = buildLibraryQueueWindow(shown, 0)
+                        onOpenQueue(window, startIdx)
+                    },
                 )
             }
         }
@@ -229,8 +255,9 @@ fun LibraryScreen(
                     ).joinToString(" · ")
                     ZivLibraryRow(item.title, detail, if (audio) ZivPlaybackIcon.AUDIO else ZivPlaybackIcon.PLAY,
                         onClick = {
-                            if (shown.size > MAX_LIBRARY_QUEUE_ITEMS) onOpen(item)
-                            else onOpenQueue(shown.toList(), shown.indexOf(item))
+                            val idx = shown.indexOf(item).coerceAtLeast(0)
+                            val (window, startIdx) = buildLibraryQueueWindow(shown, idx)
+                            onOpenQueue(window, startIdx)
                         }, leading = mediaPreview?.let { preview -> { preview(item) } }) {
                         ZivLibraryIconButton(ZivPlaybackIcon.MORE, stringResource(R.string.library_file_actions, item.title), { actionMedia = item; menu = Menu.MEDIA })
                     }
@@ -251,6 +278,7 @@ fun LibraryScreen(
             Menu.MANAGE -> stringResource(R.string.library_manage_folders)
             Menu.FOLDER -> actionFolder?.name.orEmpty()
             Menu.MEDIA -> actionMedia?.title.orEmpty()
+            Menu.MEDIA_INFO -> stringResource(R.string.library_file_details)
             Menu.HOME -> stringResource(R.string.library_title)
         }, { menu = null }) {
             when (activeMenu) {
@@ -260,12 +288,25 @@ fun LibraryScreen(
                     ZivLibraryMenuItem(stringResource(R.string.library_manage_folders), { menu = Menu.MANAGE })
                     ZivLibraryMenuItem(stringResource(R.string.library_hidden), { menu = null; selectedFolderId = null; filter = Filter.HIDDEN })
                 }
-                Menu.SORT -> Sort.entries.forEach { item ->
-                    ZivLibraryMenuItem(stringResource(when (item) {
-                        Sort.NAME -> R.string.library_sort_name
-                        Sort.MODIFIED -> R.string.library_sort_modified
-                        Sort.SIZE -> R.string.library_sort_size
-                    }), { sort = item; menu = null }, sort == item)
+                Menu.SORT -> {
+                    Sort.entries.forEach { item ->
+                        val isDefaultDesc = item != Sort.NAME
+                        val effectiveDesc = if (isDefaultDesc) !sortDescending else sortDescending
+                        val arrow = if (sort == item) (if (effectiveDesc) " ↓" else " ↑") else ""
+                        ZivLibraryMenuItem(stringResource(when (item) {
+                            Sort.NAME -> R.string.library_sort_name
+                            Sort.MODIFIED -> R.string.library_sort_modified
+                            Sort.SIZE -> R.string.library_sort_size
+                        }) + arrow, {
+                            if (sort == item) sortDescending = !sortDescending
+                            else { sort = item; sortDescending = false }
+                            menu = null
+                        }, sort == item)
+                    }
+                    ZivLibraryMenuItem(
+                        stringResource(if (sortDescending) R.string.library_sort_ascending else R.string.library_sort_descending),
+                        { sortDescending = !sortDescending; menu = null },
+                    )
                 }
                 Menu.MANAGE -> {
                     folders.forEach { folder -> ZivLibraryMenuItem(folder.name, { actionFolder = folder; menu = Menu.FOLDER }) }
@@ -281,8 +322,26 @@ fun LibraryScreen(
                     ZivLibraryMenuItem(stringResource(R.string.library_remove), { menu = null; onRemoveFolder(folder.id) })
                 }
                 Menu.MEDIA -> actionMedia?.let { file ->
+                    ZivLibraryMenuItem(stringResource(R.string.library_file_details), { menu = Menu.MEDIA_INFO })
                     ZivLibraryMenuItem(stringResource(if (file.favorite) R.string.library_unfavorite else R.string.library_favorite), { menu = null; onFavorite(file) })
                     ZivLibraryMenuItem(stringResource(if (file.hidden) R.string.library_unhide else R.string.library_hide), { menu = null; onHidden(file) })
+                }
+                Menu.MEDIA_INFO -> actionMedia?.let { file ->
+                    val folderName = folders.firstOrNull { it.id == file.folderId }?.name
+                    val fullPath = listOfNotNull(folderName, file.relativePath.takeIf { it.isNotBlank() }).joinToString("/")
+                    val unknown = stringResource(R.string.library_detail_unknown)
+                    val modifiedText = file.modifiedEpochMs?.takeIf { it > 0L }?.let {
+                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
+                    } ?: unknown
+                    val statusParts = buildList {
+                        if (file.favorite) add(stringResource(R.string.library_favorites))
+                        if (file.hidden) add(stringResource(R.string.library_hidden))
+                    }.ifEmpty { listOf(stringResource(R.string.library_detail_normal)) }.joinToString(" · ")
+                    ZivKeyValueRow(stringResource(R.string.library_detail_path), fullPath.ifBlank { file.title })
+                    ZivKeyValueRow(stringResource(R.string.library_detail_type), file.mimeType ?: unknown)
+                    ZivKeyValueRow(stringResource(R.string.library_detail_size), file.sizeBytes?.let(::formatLibrarySize) ?: unknown)
+                    ZivKeyValueRow(stringResource(R.string.library_detail_modified), modifiedText)
+                    ZivKeyValueRow(stringResource(R.string.library_detail_status), statusParts)
                 }
             }
         }
@@ -318,4 +377,16 @@ private fun formatLibrarySize(bytes: Long): String = when {
     bytes >= 1_073_741_824 -> "${bytes / 1_073_741_824}.${bytes % 1_073_741_824 * 10 / 1_073_741_824} GB"
     bytes >= 1_048_576 -> "${bytes / 1_048_576}.${bytes % 1_048_576 * 10 / 1_048_576} MB"
     else -> "${bytes / 1024} KB"
+}
+
+internal fun buildLibraryQueueWindow(
+    items: List<LibraryMedia>,
+    clickedIndex: Int,
+    maxSize: Int = MAX_LIBRARY_QUEUE_ITEMS,
+): Pair<List<LibraryMedia>, Int> {
+    require(items.isNotEmpty() && maxSize > 0)
+    val clampedIndex = clickedIndex.coerceIn(items.indices)
+    if (items.size <= maxSize) return items.toList() to clampedIndex
+    val windowStart = (clampedIndex - maxSize / 2).coerceIn(0, items.size - maxSize)
+    return items.subList(windowStart, windowStart + maxSize).toList() to (clampedIndex - windowStart)
 }

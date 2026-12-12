@@ -38,11 +38,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             for ((request, update) in scanUpdates) if (request == scanRequest) progress.value = update
         }
         viewModelScope.launch {
-            app.mediaRepositories.library.observeFolders().catch { message.value = "无法读取媒体文件夹" }
+            app.mediaRepositories.library.observeFolders().catch { message.value = app.getString(R.string.library_err_read_folders) }
                 .collect { folders.value = it; foldersLoaded.value = true }
         }
         viewModelScope.launch {
-            app.mediaRepositories.library.observeMedia().catch { message.value = "无法读取媒体库" }
+            app.mediaRepositories.library.observeMedia().catch { message.value = app.getString(R.string.library_err_read_media) }
                 .collect { media.value = it }
         }
     }
@@ -70,7 +70,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     scanUpdates.trySend(request to update)
                 }
             } catch (failure: CancellationException) { throw failure
-            } catch (failure: Exception) { message.value = failure.message ?: "扫描失败"
+            } catch (failure: Exception) { message.value = failure.message ?: app.getString(R.string.library_err_scan_failed)
             } finally { if (request == scanRequest) { progress.value = null; scanFolderId = null } }
         }
     }
@@ -80,7 +80,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         scanJob?.cancel()
         scanFolderId = null
         progress.value = null
-        message.value = "扫描已取消，已有索引会保留"
+        message.value = app.getString(R.string.library_scan_cancelled)
     }
 
     fun removeFolder(id: String) = operation {
@@ -90,7 +90,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             pending?.join()
         }
         val released = app.documentTreeLibrary.removeFolder(id)
-        message.value = if (released) "已移除文件夹索引，原文件保留" else "已移除索引，部分访问授权未能释放"
+        message.value = app.getString(if (released) R.string.library_folder_removed else R.string.library_folder_removed_orphaned)
     }
 
     fun setFavorite(item: LibraryMedia) = operation {
@@ -103,7 +103,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun operation(action: suspend () -> Unit): Job = viewModelScope.launch {
         try { action() } catch (failure: CancellationException) { throw failure
-        } catch (failure: Exception) { message.value = failure.message ?: "媒体库操作失败" }
+        } catch (failure: Exception) { message.value = failure.message ?: app.getString(R.string.library_err_operation) }
     }
 }
 
