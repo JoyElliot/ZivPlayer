@@ -117,6 +117,7 @@ fun ZivPlayerApp(
     isPlaybackPending: (Long) -> Boolean = { true },
     onPlayPause: () -> Unit = {},
     onStop: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
     onSeekTo: (Long) -> Unit = {},
     onSeekPreviewTo: (Long) -> Unit = {},
     onSeekPreviewFinished: () -> Unit = {},
@@ -189,7 +190,8 @@ fun ZivPlayerApp(
     var showQueue by remember { mutableStateOf(false) }
     var importKind by rememberSaveable { mutableStateOf(PlaybackResourceKind.FONT) }
     val preferences = settings?.preferences?.value ?: PlayerPreferences()
-    val navigationStyle = ZivNavigationStyle.valueOf(preferences.navigationStyle.name)
+    val navigationStyle = ZivNavigationStyle.entries.firstOrNull { it.name == preferences.navigationStyle.name }
+        ?: ZivNavigationStyle.LIQUID_GLASS
     val expanded = playerOpen || collapseRequested || pictureInPicture || presentation.hasVisibleFrame
     // The visible home is usable before WM acknowledges the return direction. Keep that
     // acknowledgement in expanded/collapseRequested solely for the window handoff lifecycle.
@@ -496,7 +498,8 @@ fun ZivPlayerApp(
         }
     }
 
-    ZivTheme(appearance = ZivAppearance.valueOf(preferences.appearance.name)) {
+    val appearance = ZivAppearance.entries.firstOrNull { it.name == preferences.appearance.name } ?: ZivAppearance.SYSTEM
+    ZivTheme(appearance = appearance) {
         PlayerWindowCanvas(rotationBasis, pictureInPicture, onWindowRotation) { canvas ->
             var canvasCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val homeInsets = rememberPlayerHomeInsets(rotationBasis, canvas, coverOpening?.origin?.takeIf { it.row != null }?.imeBottom)
@@ -602,7 +605,7 @@ fun ZivPlayerApp(
                                 }
                             }
                         }, page = { entry ->
-                            val page = SettingsPage.valueOf(entry.route)
+                            val page = SettingsPage.entries.firstOrNull { it.name == entry.route } ?: SettingsPage.GENERAL
                             if (page == SettingsPage.DIAGNOSTICS) DiagnosticsScreen(
                                 snapshot = diagnostics, device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}",
                                 message = diagnosticsMessage, onBack = { settingsPages.pop() }, onExport = onExportDiagnostics,
@@ -752,6 +755,7 @@ fun ZivPlayerApp(
                                 },
                                 onPictureInPicture = onEnterPictureInPicture,
                                 onOpenMedia = { openMedia.launch(arrayOf("video/*", "audio/*")) }, onStop = onStop,
+                                onRetry = onRetry,
                                 statusMessage = selectionNotice?.toUserMessage(),
                                 exitDescription = stringResource(if (playerReturnDestination in listOf(AppDestination.VIDEO, AppDestination.AUDIO))
                                     io.github.joyelliot.zivplayer.feature.library.R.string.library_back_folders

@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer
 
+import android.Manifest
 import android.os.Bundle
 import android.os.Build
 import android.app.PendingIntent
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -77,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var windowFocused by mutableStateOf(false)
     private var diagnosticsPageVisible = false
     private var pendingDiagnosticJson: String? = null
+    private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val exportDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val json = pendingDiagnosticJson
         pendingDiagnosticJson = null
@@ -126,6 +129,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(playing, preferences.keepScreenOn) {
                 if (playing && preferences.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            LaunchedEffect(playing, preferences.backgroundPlayback, started, windowFocused) {
+                if (playing && preferences.backgroundPlayback && started && windowFocused) {
+                    maybeRequestNotificationPermission()
+                }
             }
             val hideSystemBars = (fullscreen || playerVisible || rotationBasis != null) && !inPictureInPicture
             LaunchedEffect(hideSystemBars) {
@@ -246,6 +254,10 @@ class MainActivity : ComponentActivity() {
                 onStop = {
                     mediaSelection.cancelPendingPlayback()
                     playbackController.stop()
+                },
+                onRetry = {
+                    mediaSelection.cancelPendingPlayback()
+                    playbackController.retryCurrent()
                 },
                 onSeekTo = { position -> mediaSelection.cancelPendingPlayback(); playbackController.seekTo(position) },
                 onSeekPreviewTo = playbackController::previewSeekTo,
@@ -501,10 +513,22 @@ class MainActivity : ComponentActivity() {
         return handled
     }
 
+    private fun maybeRequestNotificationPermission() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences(RUNTIME_PROMPT_PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_NOTIFICATIONS_PROMPTED, false)) return
+        prefs.edit { putBoolean(KEY_NOTIFICATIONS_PROMPTED, true) }
+        requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     override fun onDestroy() {
         unregisterReceiver(pipReceiver)
         super.onDestroy()
     }
 
-    private companion object { const val PIP_TOGGLE_ACTION = "io.github.joyelliot.zivplayer.PIP_TOGGLE" }
+    private companion object {
+        const val PIP_TOGGLE_ACTION = "io.github.joyelliot.zivplayer.PIP_TOGGLE"
+        const val RUNTIME_PROMPT_PREFS = "ziv_runtime_prompts"
+        const val KEY_NOTIFICATIONS_PROMPTED = "notifications_prompted"
+    }
 }

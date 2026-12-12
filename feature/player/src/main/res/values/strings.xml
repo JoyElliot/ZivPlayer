@@ -69,4 +69,5 @@
     <string name="player_queue_title">Queue</string>
     <string name="player_history_title">Playback history</string>
     <string name="player_queue_current">Now playing</string>
+    <string name="player_retry">Retry</string>
 </resources>

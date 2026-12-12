@@ -55,6 +55,7 @@ fun FullscreenPlayerScreen(
     onPictureInPicture: (() -> Unit)? = null,
     onOpenMedia: (() -> Unit)? = null,
     onStop: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
     statusMessage: String? = null,
     exitDescription: String? = null,
     modifier: Modifier = Modifier,
@@ -94,14 +95,15 @@ fun FullscreenPlayerScreen(
         if (interactionEnabled) reveal() else { menuPage = null; locked = false }
     }
 
-    LaunchedEffect(state.playWhenReady, state.playbackStatus, state.errorMessage) {
-        if (!state.playWhenReady || state.errorMessage != null || state.playbackStatus == PlayerPlaybackStatus.ENDED) controlsVisible = true
-        if (state.errorMessage != null) locked = false
+    val hasError = state.playbackStatus == PlayerPlaybackStatus.ERROR || state.errorMessage != null
+    LaunchedEffect(state.playWhenReady, state.playbackStatus, hasError) {
+        if (!state.playWhenReady || hasError || state.playbackStatus == PlayerPlaybackStatus.ENDED) controlsVisible = true
+        if (hasError) locked = false
     }
     LaunchedEffect(controlsVisible, state.playbackIdentity, state.playWhenReady, state.playbackStatus,
-        state.errorMessage, gestureActive, sliderPosition, menuPage, queueVisible, interactionRevision, interactionEnabled) {
+        hasError, gestureActive, sliderPosition, menuPage, queueVisible, interactionRevision, interactionEnabled) {
         if (controlsVisible && state.playWhenReady && !gestureActive && sliderPosition == null && menuPage == null &&
-            !queueVisible && interactionEnabled && state.errorMessage == null) {
+            !queueVisible && interactionEnabled && !hasError) {
             delay(3_500)
             controlsVisible = false
         }
@@ -272,7 +274,31 @@ fun FullscreenPlayerScreen(
             if (showBuffering) {
                 Box(Modifier.align(Alignment.Center)) { ZivLoadingIndicator() }
             }
-            state.errorMessage?.let { ZivPlaybackText(it, Modifier.align(Alignment.Center).padding(32.dp)) }
+            if (hasError) {
+                val message = state.errorMessage ?: stringResource(R.string.player_status_error)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ZivPlaybackText(message, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val retryAction = onRetry ?: if (state.canPlayPause) onPlayPause else null
+                        if (retryAction != null) {
+                            ZivPlaybackTextButton(stringResource(R.string.player_retry), { reveal(); retryAction() })
+                        }
+                        if (canNext) {
+                            ZivPlaybackTextButton(stringResource(R.string.player_next), { reveal(); onNext() })
+                        }
+                    }
+                }
+            }
             if (controlsVisible && !locked) statusMessage?.let {
                 ZivPlaybackText(it, Modifier.align(Alignment.TopCenter).windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top)).padding(top = 68.dp, start = 24.dp, end = 24.dp))
             }

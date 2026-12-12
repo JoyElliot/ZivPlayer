@@ -44,7 +44,8 @@ internal fun PersistentVideoStage(controller: MediaController?, canRender: Boole
     options: io.github.joyelliot.zivplayer.core.model.PlaybackOptions = io.github.joyelliot.zivplayer.core.model.PlaybackOptions(),
     onBounds: (Rect) -> Unit) {
     val density = LocalDensity.current
-    val edge = remember { max(window.width, window.height).coerceIn(256, 4096) }
+    val longEdge = max(window.width, window.height)
+    val edge = remember(longEdge) { longEdge.coerceIn(256, 4096) }
     val ratio = aspect.takeIf { it.isFinite() && it > 0 } ?: (16f / 9)
     val width = (if (ratio >= 1) edge.toFloat() else edge * ratio).roundToInt().coerceAtLeast(2)
     val height = (if (ratio >= 1) edge / ratio else edge.toFloat()).roundToInt().coerceAtLeast(2)

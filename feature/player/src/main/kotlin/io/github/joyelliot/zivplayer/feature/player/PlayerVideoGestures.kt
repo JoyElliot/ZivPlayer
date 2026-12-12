@@ -64,11 +64,11 @@ internal fun PlayerVideoGestures(
     val configuration = LocalViewConfiguration.current
     val description = stringResource(R.string.player_video_area)
     var singleTapJob by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(enabled, state.playbackIdentity, state.mediaId, state.playWhenReady) { onDispose { singleTapJob?.cancel() } }
+    DisposableEffect(enabled, state.playbackIdentity, state.mediaId) { onDispose { singleTapJob?.cancel() } }
     Box(modifier.semantics {
         contentDescription = description
         if (enabled) onClick { toggle(); true }
-    }.pointerInput(enabled, state.playbackIdentity, state.mediaId, state.playWhenReady) {
+    }.pointerInput(enabled, state.playbackIdentity, state.mediaId) {
         if (!enabled) return@pointerInput
         var lastTapTime = Long.MIN_VALUE
         var lastTapPosition = Offset.Zero
@@ -141,7 +141,7 @@ internal fun PlayerVideoGestures(
                         while (true) {
                             if (change.isConsumed) break
                             if (start == GestureStart.SEEK && !current.canSeek ||
-                                start == GestureStart.HOLD && !current.canSetSpeed ||
+                                start == GestureStart.HOLD && (!current.canSetSpeed || !current.playWhenReady) ||
                                 start == GestureStart.LEVEL && !brightnessGesture && !current.canSetVolume) break
                             change.consume()
                             val fraction = (change.position.x - origin.x) / size.width.coerceAtLeast(1)

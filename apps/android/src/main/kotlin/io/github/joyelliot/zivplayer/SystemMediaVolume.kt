@@ -3,6 +3,7 @@
 package io.github.joyelliot.zivplayer
 
 import android.content.Context
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -10,14 +11,16 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Public SDK only. Poll while UI is started: Android has no public stream-volume listener. */
+/** Public SDK only. Observes Settings.System volume changes and audio route updates without busy polling. */
 internal class SystemMediaVolume(context: Context, private val applyGain: (Float) -> Unit,
     private val onChanged: () -> Unit) {
+    private val resolver = context.applicationContext.contentResolver
     private val audio = context.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -39,8 +42,10 @@ internal class SystemMediaVolume(context: Context, private val applyGain: (Float
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { refresh(forceRoute = true) }
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { refresh(forceRoute = true) }
     }
-    private val poll = object : Runnable {
-        override fun run() { if (active) { refresh(); handler.postDelayed(this, 250L) } }
+    private val settingsObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (active) refresh()
+        }
     }
 
     fun setActive(value: Boolean) {
@@ -48,11 +53,11 @@ internal class SystemMediaVolume(context: Context, private val applyGain: (Float
         active = value
         if (value) {
             audio.registerAudioDeviceCallback(callback, handler)
+            runCatching { resolver.registerContentObserver(Settings.System.CONTENT_URI, true, settingsObserver) }
             refresh(forceRoute = true)
-            handler.post(poll)
         } else {
             audio.unregisterAudioDeviceCallback(callback)
-            handler.removeCallbacks(poll)
+            runCatching { resolver.unregisterContentObserver(settingsObserver) }
         }
     }
 
