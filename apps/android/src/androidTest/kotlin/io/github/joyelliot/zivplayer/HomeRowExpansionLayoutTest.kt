@@ -29,7 +29,6 @@ import io.github.joyelliot.zivplayer.feature.library.LibraryScreen
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import kotlin.math.abs
 
 class HomeRowExpansionLayoutTest {
     @get:Rule(order = 0) val foreground = DeviceForegroundRule()
@@ -62,7 +61,7 @@ class HomeRowExpansionLayoutTest {
                                     }, leading = {
                                         val anchor = checkNotNull(LocalZivLibraryRowAnchor.current)
                                         SideEffect { anchors[index] = anchor }
-                                        Box(Modifier.size(12.dp).background(if (index == 1) Color.Red else Color.Blue)
+                                        Box(Modifier.size(16.dp).background(if (index == 1) Color.Red else Color.Blue)
                                             .onGloballyPositioned { markers[index] = it })
                                     })
                                 }
@@ -78,44 +77,52 @@ class HomeRowExpansionLayoutTest {
     private fun bounds(coord: LayoutCoordinates) = root.localBoundingBoxOf(coord, clipBounds = false)
     private fun row(index: Int) = bounds(checkNotNull(anchors.getValue(index).coordinates))
 
-    @Test fun actualRowGrowsAndMovesItsContentsAndBothNeighbours() {
+    @Test fun gpuSplitPushesNeighboursAndKeepsClickedRowAnchoredWithoutRelayout() {
         showList()
         val before = compose.runOnIdle { (0..2).map(::row) }
+        val aboveMarkerBefore = compose.runOnIdle { bounds(markers.getValue(0)).center }
         val markerBefore = compose.runOnIdle { bounds(markers.getValue(1)).center }
+        val belowMarkerBefore = compose.runOnIdle { bounds(markers.getValue(2)).center }
         compose.onNodeWithText("File 1").performClick()
-        for (p in listOf(0.20f, 0.45f)) {
-            compose.runOnIdle { progress = p }
-            val marker = compose.runOnIdle {
-                val current = row(1)
-                val up = before[1].top * p
-                val down = (root.size.height - before[1].bottom) * p
-                assertEquals(before[1].top - up, current.top, 2f)
-                assertEquals(before[1].bottom + down, current.bottom, 2f)
-                assertEquals(before[0].bottom - up, row(0).bottom, 2f)
-                assertEquals(before[2].top + down, row(2).top, 2f)
-                val moved = bounds(markers.getValue(1)).center
-                assertEquals(current.center.y - before[1].center.y, moved.y - markerBefore.y, 2f)
-                moved
-            }
-            val pixels = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
-            val actual = pixels[marker.x.toInt(), marker.y.toInt()]
-            assertEquals(1f - p, actual.red, 0.04f)
-            assertTrue(actual.green < 0.04f)
-            if (abs(marker.y - markerBefore.y) > compose.runOnIdle { markers.getValue(1).size.height }) {
-                val old = pixels[markerBefore.x.toInt(), markerBefore.y.toInt()]
-                assertTrue("No second copy of the artwork at the starting position", old.red - old.green < 0.1f)
-            }
-        }
-        compose.runOnIdle { progress = 1f }
+
+        compose.runOnIdle { progress = 0.20f }
         compose.runOnIdle {
-            val full = row(1)
-            assertEquals(0f, full.left, 1f)
-            assertEquals(0f, full.top, 1f)
-            assertEquals(root.size.width.toFloat(), full.right, 1f)
-            assertEquals(root.size.height.toFloat(), full.bottom, 1f)
+            // Underlying layout must stay untouched (zero per-frame SubcomposeLayout relayout).
+            assertEquals(before[0], row(0))
+            assertEquals(before[1], row(1))
+            assertEquals(before[2], row(2))
+            assertEquals(markerBefore, bounds(markers.getValue(1)).center)
         }
+        val midPixels = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val anchored = midPixels[markerBefore.x.toInt(), markerBefore.y.toInt()]
+        val expectedRed = 1f - homeRowExpansionDarken(0.20f)
+        assertEquals("Clicked row marker stays anchored in place while darkening", expectedRed, anchored.red, 0.06f)
+        assertTrue(anchored.green < 0.05f)
+
+        val up = before[1].top * 0.20f
+        val down = (root.size.height - before[1].bottom) * 0.20f
+        val pushedAboveY = (aboveMarkerBefore.y - up).toInt()
+        if (pushedAboveY in 0 until midPixels.height) {
+            val pushedAbove = midPixels[aboveMarkerBefore.x.toInt(), pushedAboveY]
+            assertTrue("Row above must shift upward in lockstep (color=$pushedAbove)", pushedAbove.blue > pushedAbove.red + 0.3f)
+        }
+        val pushedBelowY = (belowMarkerBefore.y + down).toInt()
+        if (pushedBelowY in 0 until midPixels.height) {
+            val pushedBelow = midPixels[belowMarkerBefore.x.toInt(), pushedBelowY]
+            assertTrue("Row below must shift downward in lockstep (color=$pushedBelow)", pushedBelow.blue > pushedBelow.red + 0.3f)
+        }
+
+        compose.runOnIdle { progress = 0.45f }
+        val darkPixels = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val darkened = darkPixels[markerBefore.x.toInt(), markerBefore.y.toInt()]
+        assertTrue("Row content must finish fading to pure black by p=0.45 (color=$darkened)",
+            darkened.red < 0.02f && darkened.green < 0.02f && darkened.blue < 0.02f)
+
+        compose.runOnIdle { progress = 1f }
         val full = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
-        assertTrue(full[full.width / 2, full.height / 2].red < 0.01f)
+        val center = full[full.width / 2, full.height / 2]
+        assertTrue("Screen center must be pure black at p=1 (color=$center)",
+            center.red < 0.01f && center.green < 0.01f && center.blue < 0.01f)
     }
 
     @Test fun cancellingAPartiallyVisibleRowRestoresTheOriginalScrollAndBounds() {
@@ -123,8 +130,13 @@ class HomeRowExpansionLayoutTest {
         val before = compose.runOnIdle { row(5) }
         compose.onNodeWithText("File 5").performClick()
         compose.runOnIdle { progress = 0.4f }
-        compose.runOnIdle { assertTrue(row(5).height > before.height) }
+        compose.onNodeWithTag("home_cover_opening").assertExists()
+        compose.runOnIdle {
+            assertEquals(5, list.firstVisibleItemIndex)
+            assertEquals(32, list.firstVisibleItemScrollOffset)
+        }
         compose.runOnIdle { progress = 0f; origin = null }
+        compose.onNodeWithTag("home_cover_opening").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(before, row(5))
             assertEquals(5, list.firstVisibleItemIndex)
@@ -183,7 +195,7 @@ class HomeRowExpansionLayoutTest {
         val rowAnchors = mutableMapOf<String, ZivLibraryRowAnchor>()
         compose.setContent {
             ZivTheme {
-                BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { root = it }) {
+                BoxWithConstraints(Modifier.fillMaxSize().testTag("screen").onGloballyPositioned { root = it }) {
                     val window = IntSize(constraints.maxWidth, constraints.maxHeight)
                     HomeRowExpansionLayout(origin, window, { progress }, 0f, Modifier.fillMaxSize()) {
                         LibraryScreen(
@@ -227,38 +239,32 @@ class HomeRowExpansionLayoutTest {
         compose.onNodeWithText("Camera").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Clip_3.mp4").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        val clickedBounds = compose.runOnIdle { bounds(checkNotNull(rowAnchors.getValue("Clip_1.mp4").coordinates)) }
         compose.onNodeWithText("Clip_1.mp4").performClick()
-        for (p in listOf(0.25f, 0.55f, 0.85f)) {
+        val startFrame = VideoFrame(clickedBounds.center.x, clickedBounds.center.y, clickedBounds.width, clickedBounds.height)
+
+        for (p in listOf(0.50f, 0.85f)) {
             compose.runOnIdle { progress = p }
             compose.waitForIdle()
-            compose.runOnIdle {
-                val above = bounds(checkNotNull(rowAnchors.getValue("Clip_0.mp4").coordinates))
-                val expanding = bounds(checkNotNull(rowAnchors.getValue("Clip_1.mp4").coordinates))
-                val below = bounds(checkNotNull(rowAnchors.getValue("Clip_2.mp4").coordinates))
-                assertTrue(
-                    "Row above must stay above expanding row at p=$p (above.bottom=${above.bottom}, expanding.top=${expanding.top})",
-                    above.bottom <= expanding.top + 2f,
-                )
-                assertTrue(
-                    "Following row must move in lockstep below expanding row at p=$p (below.top=${below.top}, expanding.bottom=${expanding.bottom})",
-                    below.top >= expanding.bottom - 2f,
-                )
-            }
+            val pixels = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
+            val card = homeRowFrame(pixels.width.toFloat(), pixels.height.toFloat(), startFrame, p)
+            val cardTop = (card.centerY - card.height * 0.5f).toInt()
+            val cardBottom = (card.centerY + card.height * 0.5f).toInt()
+            val sampleX = pixels.width / 2
+            val nearBottomY = (cardBottom - 24).coerceIn(cardTop + 1, pixels.height - 1)
+            val nearBottomColor = pixels[sampleX, nearBottomY]
+            assertTrue(
+                "Expanding card interior near bottom must stay pure black with no overlapping rows at p=$p (color=$nearBottomColor)",
+                nearBottomColor.red < 0.02f && nearBottomColor.green < 0.02f && nearBottomColor.blue < 0.02f,
+            )
         }
         compose.runOnIdle { progress = 1f }
         compose.waitForIdle()
-        compose.runOnIdle {
-            val full = bounds(checkNotNull(rowAnchors.getValue("Clip_1.mp4").coordinates))
-            assertEquals(0f, full.top, 2f)
-            assertEquals(root.size.height.toFloat(), full.bottom, 2f)
-            val belowCoord = rowAnchors["Clip_2.mp4"]?.coordinates
-            if (belowCoord?.isAttached == true) {
-                val below = bounds(belowCoord)
-                assertTrue(
-                    "Following row must be pushed completely below screen at p=1 (below.top=${below.top}, height=${root.size.height})",
-                    below.top >= root.size.height - 2f,
-                )
-            }
-        }
+        val full = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val bottomSample = full[full.width / 2, (full.height * 0.85f).toInt()]
+        assertTrue(
+            "Full expanded frame must remain pure black at p=1 (color=$bottomSample)",
+            bottomSample.red < 0.02f && bottomSample.green < 0.02f && bottomSample.blue < 0.02f,
+        )
     }
 }

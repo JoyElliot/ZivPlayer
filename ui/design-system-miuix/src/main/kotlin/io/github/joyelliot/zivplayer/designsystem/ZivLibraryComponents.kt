@@ -15,18 +15,16 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,11 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 @Composable
 fun ZivLibrarySurface(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -107,28 +103,13 @@ fun ZivLibraryChip(label: String, selected: Boolean = false, onClick: () -> Unit
 val ZivLibraryRowGutter = 16.dp
 private val LibraryRowShape = ZivSmoothRoundedShape(20.dp)
 
+@Stable
 class ZivLibraryRowAnchor {
     var coordinates: LayoutCoordinates? = null
         internal set
 }
 
-class ZivLibraryRowExpansion(
-    val source: ZivLibraryRowAnchor,
-    val originalHeight: Int,
-    val heightGrowth: Int,
-    val progress: () -> Float,
-    val corners: ZivWindowCorners,
-    val leftInset: Int,
-    val rightInset: Int,
-    val spaceBelow: Int,
-) {
-    fun addedHeight() = (heightGrowth * progress()).roundToInt()
-    fun addedLeft() = (leftInset * progress()).roundToInt()
-    fun addedRight() = (rightInset * progress()).roundToInt()
-}
-
 val LocalZivLibraryRowAnchor = compositionLocalOf<ZivLibraryRowAnchor?> { null }
-val LocalZivLibraryRowExpansion = compositionLocalOf<ZivLibraryRowExpansion?> { null }
 
 /** Pauses cold thumbnail/cover background decodes while a directory transition is animating. */
 val LocalZivPreviewDecodePaused = compositionLocalOf { false }
@@ -152,32 +133,13 @@ fun ZivLibraryRow(
     val shape = LibraryRowShape
     val interaction = remember { MutableInteractionSource() }
     val anchor = if (leading != null) remember { ZivLibraryRowAnchor() } else null
-    val expansion = LocalZivLibraryRowExpansion.current?.takeIf { it.source === anchor }
-    val gutter = if (expansion == null) Modifier.padding(horizontal = ZivLibraryRowGutter) else Modifier.layout { measurable, constraints ->
-        val side = (ZivLibraryRowGutter.roundToPx() * (1f - expansion.progress())).roundToInt()
-        val child = measurable.measure(constraints.offset(horizontal = -2 * side))
-        layout(child.width + 2 * side, child.height) { child.place(side, 0) }
-    }
-    val surface = if (expansion == null) Modifier.clip(shape) else Modifier.graphicsLayer {
-        val p = expansion.progress()
-        val start = 20.dp.toPx()
-        fun radius(end: Float) = start + (end - start) * p
-        val corners = expansion.corners
-        this.shape = ZivWindowCorners(radius(corners.topLeft), radius(corners.topRight),
-            radius(corners.bottomRight), radius(corners.bottomLeft))
-        clip = true
-    }.drawWithContent {
-        drawContent()
-        drawRect(Color.Black, alpha = expansion.progress())
-    }
     Row(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .then(gutter)
+            .padding(horizontal = ZivLibraryRowGutter, vertical = 3.dp)
             .then(if (anchor == null) Modifier else Modifier.onGloballyPositioned { anchor.coordinates = it })
-            .then(if (expansion == null) Modifier.zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled) else Modifier)
-            .then(surface)
+            .zivPressScale(interaction, pressedScale = 0.98f, enabled = enabled)
+            .clip(shape)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
             .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.28f), shape) else Modifier)
             .then(
@@ -200,11 +162,6 @@ fun ZivLibraryRow(
                     )
                 },
             )
-            .then(if (expansion == null) Modifier else Modifier.layout { measurable, constraints ->
-                val content = measurable.measure(constraints)
-                val height = expansion.originalHeight + expansion.addedHeight()
-                layout(content.width, height) { content.place(0, (height - content.height) / 2) }
-            })
             .heightIn(min = 60.dp)
             .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

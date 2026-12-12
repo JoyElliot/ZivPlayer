@@ -121,6 +121,7 @@ fun ZivPlayerApp(
     onEnterPictureInPicture: () -> Unit = {},
     onCancelPictureInPicture: () -> Unit = {},
     onPlayerVisibilityChange: (Boolean) -> Unit = {},
+    onRowOpeningAnimatingChange: (Boolean) -> Unit = {},
     diagnostics: PlaybackDiagnostics? = null,
     diagnosticsMessage: String? = null,
     configurationMessage: String? = null,
@@ -425,6 +426,8 @@ fun ZivPlayerApp(
         }
     }
     LaunchedEffect(homePages.selectedPage) { focusManager.clearFocus() }
+    val rowOpeningAnimating = coverOpening?.origin?.row != null && !presentation.atExpanded
+    LaunchedEffect(rowOpeningAnimating) { onRowOpeningAnimatingChange(rowOpeningAnimating) }
     LaunchedEffect(destination, expanded) { onPlayerVisibilityChange(destination == AppDestination.PLAYER || expanded) }
     LaunchedEffect(destination, showDiagnostics, expanded, homePages.pager.isScrollInProgress, settingsPages.isTransitionRunning) {
         onDiagnosticsVisibilityChange(
@@ -432,7 +435,12 @@ fun ZivPlayerApp(
                 !homePages.pager.isScrollInProgress && !settingsPages.isTransitionRunning,
         )
     }
-    DisposableEffect(Unit) { onDispose { onDiagnosticsVisibilityChange(false) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            onRowOpeningAnimatingChange(false)
+            onDiagnosticsVisibilityChange(false)
+        }
+    }
 
     BackHandler(enabled = (!homeInteractive || !settingsPages.canPop) && (!homeInteractive || destination != AppDestination.VIDEO || libraryBack != null)) {
         when {

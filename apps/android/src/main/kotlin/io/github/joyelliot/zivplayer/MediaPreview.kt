@@ -25,6 +25,7 @@ import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
+import io.github.joyelliot.zivplayer.designsystem.LocalZivHomeDockAnchor
 import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowAnchor
 import io.github.joyelliot.zivplayer.designsystem.LocalZivPreviewDecodePaused
 import io.github.joyelliot.zivplayer.designsystem.ZivInsets
@@ -69,6 +70,7 @@ internal fun MediaPreview(
     val bitmap = rememberMediaPreview(request, active)
     val root by rememberUpdatedState(LocalPlayerCanvasCoordinates.current)
     val row by rememberUpdatedState(LocalZivLibraryRowAnchor.current)
+    val dockAnchor = LocalZivHomeDockAnchor.current
     val keyboard by rememberUpdatedState(ZivInsets.ime)
     val density by rememberUpdatedState(LocalDensity.current)
     val currentBitmap by rememberUpdatedState(bitmap)
@@ -81,8 +83,11 @@ internal fun MediaPreview(
                 val bounds = parent.localBoundingBoxOf(child, clipBounds = !request.audio)
                 if (bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.bottom > 0 &&
                     bounds.left < parent.size.width && bounds.top < parent.size.height) {
+                    val dockTop = dockAnchor?.coordinates?.takeIf { it.isAttached }?.let { dock ->
+                        parent.localBoundingBoxOf(dock, clipBounds = true).top
+                    } ?: Float.POSITIVE_INFINITY
                     HomePreviewOrigin(request, VideoFrame(bounds.center.x, bounds.center.y, bounds.width, bounds.height), currentBitmap,
-                        row.takeUnless { request.audio }, child.size.height, keyboard.getBottom(density))
+                        row.takeUnless { request.audio }, child.size.height, keyboard.getBottom(density), dockTop)
                 } else null
             } else null
         }

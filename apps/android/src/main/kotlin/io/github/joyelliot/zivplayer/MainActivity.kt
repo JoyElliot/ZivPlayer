@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var videoPresentationReady = false
     private var inPictureInPicture by mutableStateOf(false)
     private var playerVisible by mutableStateOf(false)
+    private var rowOpeningAnimating by mutableStateOf(false)
     private var playbackBrightness by mutableStateOf<Float?>(null)
     private var systemBrightness by mutableFloatStateOf(0.5f)
     private var originalWindowBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -211,7 +212,7 @@ class MainActivity : ComponentActivity() {
                     maybeRequestNotificationPermission()
                 }
             }
-            val hideSystemBars = (fullscreen || playerVisible || rotationBasis != null) && !inPictureInPicture
+            val hideSystemBars = (fullscreen || playerVisible || rotationBasis != null) && !inPictureInPicture && !rowOpeningAnimating
             LaunchedEffect(hideSystemBars) {
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
                 bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -221,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     bars.show(WindowInsetsCompat.Type.systemBars())
                 }
             }
-            val desiredBrightness = if (playerVisible && !inPictureInPicture)
+            val desiredBrightness = if (playerVisible && !inPictureInPicture && !rowOpeningAnimating)
                 playbackBrightness?.coerceIn(0.01f, 1f) ?: originalWindowBrightness else originalWindowBrightness
             LaunchedEffect(desiredBrightness) {
                 window.attributes = window.attributes.apply {
@@ -278,6 +279,7 @@ class MainActivity : ComponentActivity() {
                     }
                     releaseRotationIfIdle()
                 },
+                onRowOpeningAnimatingChange = { rowOpeningAnimating = it },
                 diagnostics = playbackController.diagnostics.value,
                 diagnosticsMessage = playbackController.diagnosticsMessage.value,
                 configurationMessage = playbackController.configurationMessage.value,

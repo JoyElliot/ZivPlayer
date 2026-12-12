@@ -3,6 +3,7 @@
 package io.github.joyelliot.zivplayer
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Stable
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
 import io.github.joyelliot.zivplayer.feature.player.PlayerUiState
@@ -10,10 +11,18 @@ import io.github.joyelliot.zivplayer.feature.player.RecentMediaUiItem
 import io.github.joyelliot.zivplayer.designsystem.ZivLibraryRowAnchor
 import io.github.joyelliot.zivplayer.platform.playback.RenderedVideoFrame
 
-internal data class HomePreviewOrigin(val request: MediaPreviewRequest, val frame: VideoFrame, val bitmap: Bitmap?,
-    val row: ZivLibraryRowAnchor? = null, val rowHeight: Int = 0, val imeBottom: Int = 0)
+internal data class HomePreviewOrigin(
+    val request: MediaPreviewRequest,
+    val frame: VideoFrame,
+    val bitmap: Bitmap?,
+    val row: ZivLibraryRowAnchor? = null,
+    val rowHeight: Int = 0,
+    val imeBottom: Int = 0,
+    val dockTop: Float = Float.POSITIVE_INFINITY,
+)
 
 /** Read coordinates only at the click, before navigation or system bars move the list. */
+@Stable
 internal class HomePreviewOrigins {
     private val sources = mutableMapOf<String, () -> HomePreviewOrigin?>()
     fun register(rowKey: String, snapshot: () -> HomePreviewOrigin?) { sources[rowKey] = snapshot }

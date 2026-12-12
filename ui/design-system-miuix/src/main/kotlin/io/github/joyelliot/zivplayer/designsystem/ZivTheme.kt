@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowInsetsController
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -51,4 +52,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun ZivPreviewTheme(content: @Composable () -> Unit) {
     ZivTheme(appearance = ZivAppearance.LIGHT, content = content)
+}
+
+@Immutable
+data class ZivHomeExpansionColors(
+    val background: Color,
+    val rowSurface: Color,
+)
+
+@Composable
+fun zivHomeExpansionColors(): ZivHomeExpansionColors {
+    val colors = MiuixTheme.colorScheme
+    return ZivHomeExpansionColors(
+        background = colors.background,
+        rowSurface = colors.surfaceContainer,
+    )
 }

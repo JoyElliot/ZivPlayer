@@ -13,6 +13,15 @@ class PlayerPresentationGeometryTest {
         assertEquals(VideoFrame(200f, 320f, 384f, 436f), homeRowFrame(400f, 800f, row, 0.5f))
         assertEquals(VideoFrame(200f, 400f, 400f, 800f), homeRowFrame(400f, 800f, row, 1f))
     }
+
+    @Test fun rowExpansionDarkeningIsMonotonicAndReachesBlackEarly() {
+        assertEquals(0f, homeRowExpansionDarken(0f), 0.0001f)
+        val early = homeRowExpansionDarken(0.15f)
+        val mid = homeRowExpansionDarken(0.30f)
+        assertTrue("Expected smooth progressive darkening: early=$early mid=$mid", early in 0.4f..0.7f && mid > early)
+        assertEquals(1f, homeRowExpansionDarken(0.42f), 0.0001f)
+        assertEquals(1f, homeRowExpansionDarken(1f), 0.0001f)
+    }
     @Test fun coverOpeningStartsAtExactCroppedTileAndEndsAtVideoFrame() {
         val cover = VideoFrame(72f, 214f, 96f, 60f)
         for (aspect in listOf(16f / 9, 9f / 16, 1f)) for (angle in listOf(0f, 90f)) {

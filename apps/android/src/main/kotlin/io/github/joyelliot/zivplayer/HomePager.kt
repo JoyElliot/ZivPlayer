@@ -22,9 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import io.github.joyelliot.zivplayer.designsystem.LocalZivLibraryRowExpansion
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.CoroutineScope
@@ -110,15 +107,7 @@ internal fun HomePager(state: HomePagerState, content: @Composable (Int) -> Unit
         beyondViewportPageCount = state.pager.pageCount - 1,
         key = { it },
     ) { page ->
-        val expansion = LocalZivLibraryRowExpansion.current
-        // Park the other lists at their real viewport size so their end-of-list scroll anchors stay put.
-        val viewport = if (page == state.pager.currentPage || expansion == null) Modifier else Modifier.layout { measurable, constraints ->
-            val width = (constraints.maxWidth - expansion.addedLeft() - expansion.addedRight()).coerceAtLeast(0)
-            val height = (constraints.maxHeight - expansion.addedHeight()).coerceAtLeast(0)
-            val child = measurable.measure(Constraints.fixed(width, height))
-            layout(constraints.maxWidth, constraints.maxHeight) { child.place(0, 0) }
-        }
-        Box(Modifier.fillMaxSize().then(viewport).testTag("home_page_$page")) {
+        Box(Modifier.fillMaxSize().testTag("home_page_$page")) {
             // Retain offscreen composition and list projections without exposing hidden controls to accessibility.
             Box(Modifier.fillMaxSize().then(
                 if (page != state.pager.currentPage) Modifier.clearAndSetSemantics { } else Modifier,
