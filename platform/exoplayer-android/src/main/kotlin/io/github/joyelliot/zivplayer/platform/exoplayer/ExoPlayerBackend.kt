@@ -57,8 +57,6 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private var surface: Surface? = null
     private var videoOutput: OwnedVideoOutput? = null
     private var surfaceToken = 0L
-    private var surfaceWidth = 0
-    private var surfaceHeight = 0
     private val surfaceOwner = Any()
     private val subtitles = mutableListOf<SubtitleSource>()
     private val choices = mutableMapOf<TrackKind, TrackId?>()
@@ -194,16 +192,8 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         if (lease.owner === surfaceOwner && lease.token == surfaceToken) {
             videoOutput?.let { (active ?: retiring)?.player?.clearVideoSurface(it.surface); it.close() }
             videoOutput = null
-            surface = null; surfaceWidth = 0; surfaceHeight = 0; surfaceToken++
+            surface = null; surfaceToken++
         }
-    }
-
-    override suspend fun resizeSurface(lease: PlaybackSurfaceLease, width: Int, height: Int) = withContext(dispatcher) {
-        require(width in 1..32768 && height in 1..32768)
-        if (lease.owner === surfaceOwner && lease.token == surfaceToken) {
-            surfaceWidth = width; surfaceHeight = height
-        }
-        // SurfaceHolder 拥有缓冲区尺寸，MediaCodec 不使用 mpv 的强制重绘命令。
     }
 
     override suspend fun configure(options: PlaybackOptions, resources: PlaybackResourcePaths): String? = onPlayer {

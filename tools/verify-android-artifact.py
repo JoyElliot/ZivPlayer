@@ -33,6 +33,7 @@ class Dex:
         self.string_count, self.string_offset = self.u32(56), self.u32(60)
         self.type_count, self.type_offset = self.u32(64), self.u32(68)
         self.proto_count, self.proto_offset = self.u32(72), self.u32(76)
+        self.field_count, self.field_offset = self.u32(80), self.u32(84)
         self.method_count, self.method_offset = self.u32(88), self.u32(92)
         self.class_count, self.class_offset = self.u32(96), self.u32(100)
 
@@ -101,6 +102,37 @@ class Dex:
                     require(name not in natives, "overloaded/repeated JNI method name")
                     natives[name] = self.descriptor(proto)
         return natives
+
+    def class_fields(self, class_data: int, class_type: int) -> dict[str, str]:
+        if class_data == 0:
+            return {}
+        cursor, sizes = class_data, []
+        for _ in range(4):
+            size, cursor = self.uleb(cursor)
+            sizes.append(size)
+        fields = {}
+        for count in sizes[:2]:
+            field_index = 0
+            for _ in range(count):
+                delta, cursor = self.uleb(cursor)
+                _, cursor = self.uleb(cursor)
+                field_index += delta
+                require(field_index < self.field_count, "invalid DEX field index")
+                offset = self.field_offset + field_index * 8
+                declaring_class, field_type, name_idx = struct.unpack_from("<HHI", self.raw, offset)
+                require(declaring_class == class_type, "DEX field has a different declaring class")
+                fields[self.string(name_idx)] = self.type(field_type)
+        return fields
+
+    def find_classes_with_fields(self, required_names: set[str]) -> list[tuple[str, dict[str, str]]]:
+        matches = []
+        for index in range(self.class_count):
+            offset = self.class_offset + index * 32
+            class_type = self.u32(offset)
+            fields = self.class_fields(self.u32(offset + 24), class_type)
+            if required_names <= fields.keys():
+                matches.append((self.type(class_type), fields))
+        return matches
 
     def find_binding(self, descriptor: str) -> list[dict[str, str]]:
         found = []
@@ -257,7 +289,7 @@ def verify(apk: Path, engine: str = "exo") -> dict:
         dependency_lock = (ROOT / "apps/android/gradle.lockfile").read_text(encoding="utf-8")
         version = tomllib.loads((ROOT / "gradle/libs.versions.toml").read_text(encoding="utf-8"))["versions"]["media3"]
         require(any(line.startswith(f"androidx.media3:media3-exoplayer:{version}=") and
-                    {"debugRuntimeClasspath", "previewRuntimeClasspath"} <= set(line.split("=", 1)[1].split(","))
+                    {"debugRuntimeClasspath", "previewRuntimeClasspath", "releaseRuntimeClasspath"} <= set(line.split("=", 1)[1].split(","))
                     for line in dependency_lock.splitlines()), "ExoPlayer runtime lock differs from the version catalog")
         engine_marker = f"Media3 ExoPlayer {version}"
         # Manifest entry points keep their names in the optimized APK; Exo internals may be obfuscated.
@@ -271,6 +303,8 @@ def verify(apk: Path, engine: str = "exo") -> dict:
     ass_bindings = {name: [] for name in ass_methods}
     native_records, bindings = [], []
     found_classes, found_engine_marker = set(), False
+    matroska_reflection_fields = {"extractorOutput", "subtitleSample"}
+    matroska_field_matches: list[tuple[str, dict[str, str]]] = []
     with zipfile.ZipFile(apk) as archive, apk.open("rb") as raw_apk:
         names = archive.namelist()
         require(len(names) == len(set(names)), "APK has duplicate ZIP entry names")
@@ -303,6 +337,7 @@ def verify(apk: Path, engine: str = "exo") -> dict:
                     bindings.extend(dex.find_binding(f"L{contract['bindingsClass']};"))
                 else:
                     found_engine_marker = found_engine_marker or any(dex.string(i) == engine_marker for i in range(dex.string_count))
+                    matroska_field_matches.extend(dex.find_classes_with_fields(matroska_reflection_fields))
                     for index in range(dex.class_count):
                         descriptor = dex.type(dex.u32(dex.class_offset + index * 32))
                         if descriptor in required_classes:
@@ -316,12 +351,25 @@ def verify(apk: Path, engine: str = "exo") -> dict:
         require(found_engine_marker, "APK is missing the expected ExoPlayer engine version marker")
         require(all(ass_bindings[name] == [methods] for name, methods in ass_methods.items()),
                 "APK libass JNI classes or nineteen native method descriptors differ")
+        require(bool(matroska_field_matches),
+                "APK is missing MatroskaExtractor reflected fields required by AssMatroskaExtractor (extractorOutput, subtitleSample)")
+        unobfuscated_mkv = [fields for descriptor, fields in matroska_field_matches
+                            if descriptor == "Landroidx/media3/extractor/mkv/MatroskaExtractor;"]
+        if unobfuscated_mkv:
+            require(unobfuscated_mkv[0].get("extractorOutput") == "Landroidx/media3/extractor/ExtractorOutput;" and
+                    unobfuscated_mkv[0].get("subtitleSample") == "Landroidx/media3/common/util/ParsableByteArray;",
+                    "MatroskaExtractor reflected field types changed in Media3")
     apk_sha, apk_size = staging.digest(apk)
     report = {"schemaVersion": 2, "engine": engine, "apk": apk.name, "apkSha256": apk_sha,
               "apkSizeBytes": apk_size, "artifacts": native_records,
               "devicePlaybackEvidence": "not-verified", "releaseInput": False}
     if engine_marker is not None:
-        report.update(engineVersion=engine_marker, applicationClasses=sorted(found_classes), libassNativeMethods=ass_methods)
+        report.update(
+            engineVersion=engine_marker,
+            applicationClasses=sorted(found_classes),
+            libassNativeMethods=ass_methods,
+            matroskaReflectedFields=sorted(matroska_reflection_fields),
+        )
     if contract is not None:
         report.update(nativeReceiptSha256=lock["receiptSha256"], bindingsClass=contract["bindingsClass"],
                       dexNativeMethods=expected_methods, runtimeRegistrationEvidence="pending-device-art-smoke")

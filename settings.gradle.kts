@@ -27,7 +27,9 @@ include(":data:media-android")
 include(":feature:player")
 include(":feature:library")
 include(":feature:settings")
-include(":platform:libmpv-android")
+if (providers.gradleProperty("zivplayer.includeLegacyLibmpv").orNull?.toBoolean() == true) {
+    include(":platform:libmpv-android")
+}
 include(":platform:exoplayer-android")
 include(":platform:playback-android")
 include(":ui:design-system-miuix")

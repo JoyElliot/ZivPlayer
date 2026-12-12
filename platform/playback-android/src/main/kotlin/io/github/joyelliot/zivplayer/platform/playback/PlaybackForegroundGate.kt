@@ -51,16 +51,19 @@ internal class PlaybackForegroundGate(private val service: Service) {
             )
             promotionPending = true
             true
-        } catch (failure: ForegroundServiceStartNotAllowedException) {
-            Log.w(LOG_TAG, "Foreground playback promotion was denied by the OS.", failure)
-            promotionPending = false
-            false
         } catch (failure: SecurityException) {
             Log.w(LOG_TAG, "Foreground playback promotion failed due to missing permission.", failure)
             promotionPending = false
             false
         } catch (failure: IllegalStateException) {
-            Log.w(LOG_TAG, "Foreground playback promotion failed in current service state.", failure)
+            val detail = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                failure is ForegroundServiceStartNotAllowedException
+            ) {
+                "Foreground playback promotion was denied by the OS."
+            } else {
+                "Foreground playback promotion failed in current service state."
+            }
+            Log.w(LOG_TAG, detail, failure)
             promotionPending = false
             false
         }

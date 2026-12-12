@@ -30,14 +30,7 @@ object SubtitleRequestContract {
     const val ERROR_MESSAGE = "error_message"
 }
 
-object VideoSurfaceRequestContract {
-    const val ACTION_RESIZE = "io.github.joyelliot.zivplayer.RESIZE_VIDEO_SURFACE"
-    const val TOKEN = "surface_token"
-    const val WIDTH = "surface_width"
-    const val HEIGHT = "surface_height"
-}
-
-/** UI and service share one process. Old Surface callbacks cannot resize or clear a newer target. */
+/** UI and service share one process. Old Surface callbacks cannot clear a newer target. */
 data class RenderedVideoFrame(val surfaceToken: Long, val mediaId: String, val requestSequence: Long, val queueIndex: Int)
 
 object VideoSurfaceRequests {

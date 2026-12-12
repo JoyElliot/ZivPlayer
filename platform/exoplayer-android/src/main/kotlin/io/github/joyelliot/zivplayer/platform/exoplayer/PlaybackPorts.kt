@@ -18,7 +18,6 @@ interface PlaybackSurfacePort {
     fun detachSurfaceNow(lease: PlaybackSurfaceLease)
     suspend fun attachSurface(surface: Surface): PlaybackSurfaceLease
     suspend fun detachSurface(lease: PlaybackSurfaceLease)
-    suspend fun resizeSurface(lease: PlaybackSurfaceLease, width: Int, height: Int)
 }
 
 class PlaybackSurfaceLease internal constructor(internal val owner: Any, internal val token: Long)

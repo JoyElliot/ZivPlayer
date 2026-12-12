@@ -191,7 +191,6 @@ internal class RuntimeSessionPlayer(
 
     private var videoOutput: Any? = null
     private var videoSurfaceRequestToken = 0L
-    private var videoSurfaceSize: Pair<Int, Int>? = null
     private var surfaceLease: PlaybackSurfaceLease? = null
     private var retainedMediaItems: Map<QueueItemId, Media3MediaItem> = emptyMap()
     private val activeMediaItem: Media3MediaItem? get() = retainedMediaItems[engine.session.snapshot.value.queue.currentItem?.id]
@@ -564,7 +563,6 @@ internal class RuntimeSessionPlayer(
                 surfaceLease?.let(engine.surfacePort::detachSurfaceNow)
                 null
             }
-            if (videoSurfaceRequestToken != token) videoSurfaceSize = null
             videoSurfaceRequestToken = token
             this.videoOutput = videoOutput
             surfaceLease = nextLease
@@ -580,7 +578,6 @@ internal class RuntimeSessionPlayer(
             surfaceLease = null
             this.videoOutput = null
             videoSurfaceRequestToken = 0L
-            videoSurfaceSize = null
         }
     }
 
@@ -602,15 +599,6 @@ internal class RuntimeSessionPlayer(
         VideoSurfaceRequests.markRendered(RenderedVideoFrame(videoSurfaceRequestToken, item.mediaId,
             item.mediaMetadata.extras?.getLong(PlaybackRequestMetadata.SEQUENCE_EXTRA) ?: 0L,
             queue.currentIndex ?: return))
-    }
-
-    internal fun resizeVideoSurface(token: Long, width: Int, height: Int): ListenableFuture<*> = launchFuture {
-        require(width in 1..32768 && height in 1..32768) { "Invalid Surface dimensions." }
-        if (!VideoSurfaceRequests.isCurrent(token) || token != videoSurfaceRequestToken || videoOutput == null) {
-            return@launchFuture
-        }
-        videoSurfaceSize = width to height
-        if (!requiresEngineReset()) surfaceLease?.let { engine.surfacePort.resizeSurface(it, width, height) }
     }
 
     override fun handleSetMediaItems(
@@ -951,7 +939,6 @@ internal class RuntimeSessionPlayer(
         surfaceShutdownRequested = true
         videoOutput = null
         videoSurfaceRequestToken = 0L
-        videoSurfaceSize = null
         val surfaceFailure = runCatching {
             surfaceLease?.let(engine.surfacePort::detachSurfaceNow)
             surfaceLease = null
@@ -1108,9 +1095,6 @@ internal class RuntimeSessionPlayer(
         val surface = videoOutput as? Surface
         if (surface?.isValid == true) {
             surfaceLease = replacement.surfacePort.attachSurface(surface)
-            videoSurfaceSize?.let { (width, height) ->
-                replacement.surfacePort.resizeSurface(checkNotNull(surfaceLease), width, height)
-            }
         }
         invalidateState()
     }

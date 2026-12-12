@@ -163,7 +163,6 @@ class PlaybackStartDeviceTest {
         override fun detachSurfaceNow(lease: PlaybackSurfaceLease) = Unit
         override suspend fun attachSurface(surface: Surface): PlaybackSurfaceLease = error("No test surface")
         override suspend fun detachSurface(lease: PlaybackSurfaceLease) = Unit
-        override suspend fun resizeSurface(lease: PlaybackSurfaceLease, width: Int, height: Int) = Unit
     }
 
     private class History : RecentMediaRepository {

@@ -167,7 +167,6 @@ class PlaybackService : MediaSessionService() {
             if (controller.uid == Process.myUid()) {
                 sessionCommands
                     .add(SessionCommand(SubtitleRequestContract.ACTION_ADD, Bundle.EMPTY))
-                    .add(SessionCommand(VideoSurfaceRequestContract.ACTION_RESIZE, Bundle.EMPTY))
                     .add(SessionCommand(PlaybackDiagnosticsContract.ACTION_READ, Bundle.EMPTY))
                     .add(SessionCommand(TemporarySpeedContract.ACTION, Bundle.EMPTY))
                     .add(SessionCommand(ScrubSeekContract.ACTION, Bundle.EMPTY))
@@ -200,7 +199,6 @@ class PlaybackService : MediaSessionService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction != SubtitleRequestContract.ACTION_ADD &&
-                customCommand.customAction != VideoSurfaceRequestContract.ACTION_RESIZE &&
                 customCommand.customAction != TemporarySpeedContract.ACTION &&
                 customCommand.customAction != ScrubSeekContract.ACTION &&
                 customCommand.customAction != PlaybackStartContract.ACTION &&
@@ -243,14 +241,6 @@ class PlaybackService : MediaSessionService() {
                         }) }, onFailure = { SessionResult(SessionError.ERROR_IO) }))
                 }, MoreExecutors.directExecutor())
                 return reply
-            }
-            if (customCommand.customAction == VideoSurfaceRequestContract.ACTION_RESIZE) {
-                val ownedPlayer = player ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                return commandReply(ownedPlayer.resizeVideoSurface(
-                    args.getLong(VideoSurfaceRequestContract.TOKEN),
-                    args.getInt(VideoSurfaceRequestContract.WIDTH),
-                    args.getInt(VideoSurfaceRequestContract.HEIGHT),
-                ))
             }
             val uri = args.getString(SubtitleRequestContract.URI)
             val mediaId = args.getString(SubtitleRequestContract.MEDIA_ID)
