@@ -147,45 +147,75 @@ class FullscreenGestureTest {
         compose.runOnIdle { assertEquals(0, playPause) }
     }
 
-    @Test fun holdSwipeUpLocksSpeedAndSwipeDownOrPillTapUnlocks() {
+    @Test fun holdSwipeUpLocksSpeedAutoHidesAfterThreeSecondsAndRestoresWithControls() {
         showPlayer()
-        // Hold and slide up to lock at 2x.
+        // Controls start visible; entering long-press hides them and releasing keeps fullscreen immersive.
+        compose.onNodeWithText("Gesture video").assertIsDisplayed()
         video().performTouchInput { down(Offset(width * 0.5f, height * 0.65f)) }
         compose.mainClock.advanceTimeBy(650)
         compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed()
         video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.35f)) }
         compose.mainClock.advanceTimeByFrame()
         video().performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(200)
+        compose.mainClock.advanceTimeBy(250)
         compose.runOnIdle {
             assertEquals(listOf(2f), committedSpeeds)
             assertTrue(ended.isEmpty())
         }
+        // Controls stay hidden after release while locked speed pill remains visible for 3s.
+        compose.onNodeWithText("Gesture video").assertDoesNotExist()
         compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed()
 
-        // Hold again while locked and slide down to unlock back to original 1x.
-        video().performTouchInput { down(Offset(width * 0.5f, height * 0.35f)) }
+        // After 3s, the locked speed pill auto-hides for unobstructed playback.
+        compose.mainClock.advanceTimeBy(3_100)
+        compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
+
+        // Tapping the screen to show controls restores the locked speed pill as well.
+        video().performTouchInput { click(Offset(width * 0.5f, height * 0.5f)) }
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithText("Gesture video").assertIsDisplayed()
+        compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed()
+
+        // Tapping the restored top speed pill unlocks immediately back to 1x.
+        compose.onNodeWithTag("player_speed_overlay").performClick()
+        compose.mainClock.advanceTimeBy(250)
+        compose.runOnIdle { assertEquals(listOf(2f, 1f), committedSpeeds) }
+        compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
+
+        // Sliding horizontally across 1x while locked keeps lock active into slow-motion (0.5x),
+        // without needing a second upward swipe; releasing directly at 1x restores instead of locking.
+        video().performTouchInput { down(Offset(width * 0.6f, height * 0.65f)) }
         compose.mainClock.advanceTimeBy(650)
-        video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.65f)) }
+        video().performTouchInput { moveTo(Offset(width * 0.6f, height * 0.30f)) }
+        compose.mainClock.advanceTimeByFrame()
+        // Cross 1x (width * 0.35f) and continue to 0.5x (width * 0.225f) while holding.
+        video().performTouchInput { moveTo(Offset(width * 0.35f, height * 0.30f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { moveTo(Offset(width * 0.225f, height * 0.30f)) }
         compose.mainClock.advanceTimeByFrame()
         video().performTouchInput { up() }
         compose.mainClock.advanceTimeBy(250)
         compose.runOnIdle {
-            assertEquals(listOf(2f, 1f), committedSpeeds)
+            assertEquals(listOf(2f, 1f, 0.5f), committedSpeeds)
             assertTrue(ended.isEmpty())
         }
-        compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
-
-        // Lock again and unlock directly via tapping the top speed capsule.
-        video().performTouchInput { down(Offset(width * 0.5f, height * 0.65f)) }
-        compose.mainClock.advanceTimeBy(650)
-        video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.35f)) }
-        compose.mainClock.advanceTimeByFrame()
-        video().performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(200)
         compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed().performClick()
         compose.mainClock.advanceTimeBy(250)
-        compose.runOnIdle { assertEquals(listOf(2f, 1f, 2f, 1f), committedSpeeds) }
+
+        // Holding, locking at 2x, sliding to 1x and releasing restores instead of locking at 1x.
+        video().performTouchInput { down(Offset(width * 0.6f, height * 0.65f)) }
+        compose.mainClock.advanceTimeBy(650)
+        video().performTouchInput { moveTo(Offset(width * 0.6f, height * 0.30f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { moveTo(Offset(width * 0.35f, height * 0.30f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(250)
+        compose.runOnIdle {
+            assertEquals(listOf(2f, 1f, 0.5f, 1f), committedSpeeds)
+            assertEquals(1, ended.size)
+        }
+        compose.onNodeWithText("Gesture video").assertDoesNotExist()
         compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
     }
 

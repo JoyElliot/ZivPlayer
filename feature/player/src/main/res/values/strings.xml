@@ -55,6 +55,7 @@
     <string name="player_speed_locked_description">Speed locked at %1$s, tap or swipe down to unlock</string>
     <string name="player_speed_hint_slide_lock">Slide up to lock · Slide sideways for speed</string>
     <string name="player_speed_hint_locked">Locked · Slide down to unlock</string>
+    <string name="player_speed_hint_release_restore">Release to restore · Slide sideways for speed</string>
     <string name="player_seek_preview">%1$s / %2$s</string>
     <string name="player_seek_backward">Rewind</string>
     <string name="player_seek_forward">Forward</string>

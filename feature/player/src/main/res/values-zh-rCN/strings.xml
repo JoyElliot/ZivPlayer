@@ -55,6 +55,7 @@
     <string name="player_speed_locked_description">已锁定 %1$s 倍速，点击或下滑解锁</string>
     <string name="player_speed_hint_slide_lock">上滑锁定 · 左右调速</string>
     <string name="player_speed_hint_locked">已锁定 · 下滑解锁</string>
+    <string name="player_speed_hint_release_restore">松手恢复 · 左右调速</string>
     <string name="player_seek_preview">%1$s / %2$s</string>
     <string name="player_seek_backward">快退</string>
     <string name="player_seek_forward">快进</string>

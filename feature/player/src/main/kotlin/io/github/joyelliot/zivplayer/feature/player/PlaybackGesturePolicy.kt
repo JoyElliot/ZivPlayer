@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer.feature.player
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -41,6 +42,10 @@ internal fun gesturePlaybackSpeed(distanceFraction: Float, startSpeed: Float = 2
     return (speed * 4f).roundToInt().div(4f).coerceIn(0.25f, 4f)
 }
 
+/** 1x normal speed cannot be locked; releasing restores playback instead. */
+internal fun canLockPlaybackSpeed(speed: Float): Boolean =
+    speed.isFinite() && abs(speed - 1f) >= 0.01f
+
 /**
  * Tracks vertical swipe-up-to-lock and swipe-down-to-unlock hysteresis during a hold-speed gesture.
  * Relative anchoring lets the user lock by sliding upward [lockDeltaPx] from their lowest touch point,
@@ -53,14 +58,23 @@ internal class HoldSpeedGestureState(
     private val lockDeltaPx: Float,
 ) {
     val baseSpeed: Float = if (startSpeed.isFinite()) startSpeed.coerceIn(0.25f, 4f) else 2f
-    var isLocked: Boolean = initialLocked
+    var isLocked: Boolean = initialLocked && canLockPlaybackSpeed(baseSpeed)
         private set
     private var anchorY: Float = originY
 
-    /** Returns true when [isLocked] flipped so the caller can trigger a subtle haptic tick. */
-    fun updateVertical(currentY: Float): Boolean {
+    /**
+     * Updates vertical swipe lock/unlock state for the current speed.
+     * When [canLock] is false (e.g. 1x), a new lock cannot be initiated, while an existing lock
+     * stays active across horizontal drags (e.g. 2x -> 1x -> 0.75x); releasing at 1x restores.
+     * Returns true when [isLocked] flipped so the caller can trigger a subtle haptic tick.
+     */
+    fun updateVertical(currentY: Float, canLock: Boolean = true): Boolean {
         if (!currentY.isFinite() || lockDeltaPx <= 0f) return false
         return if (!isLocked) {
+            if (!canLock) {
+                anchorY = currentY
+                return false
+            }
             if (currentY > anchorY) anchorY = currentY
             if (anchorY - currentY >= lockDeltaPx) {
                 isLocked = true

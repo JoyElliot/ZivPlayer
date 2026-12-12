@@ -251,19 +251,24 @@ internal fun PlayerVideoGestures(
                                 }
                             } else {
                                 val activeHold = checkNotNull(holdState)
-                                val lockToggled = activeHold.updateVertical(change.position.y)
+                                val rate = activeHold.speedForHorizontalFraction(fraction)
+                                val lockable = canLockPlaybackSpeed(rate)
+                                val lockToggled = activeHold.updateVertical(
+                                    currentY = change.position.y,
+                                    canLock = lockable,
+                                )
                                 if (lockToggled) {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 }
-                                val rate = activeHold.speedForHorizontalFraction(fraction)
                                 val rateChanged = rate != previousRate
                                 if (rateChanged) {
                                     updateSpeed(checkNotNull(speedToken), rate)
                                     previousRate = rate
                                 }
-                                if (rateChanged || activeHold.isLocked != previousLocked || lockToggled) {
-                                    previewSpeed(SpeedHoldPreview(rate, activeHold.isLocked))
-                                    previousLocked = activeHold.isLocked
+                                val displayLocked = activeHold.isLocked && lockable
+                                if (rateChanged || displayLocked != previousLocked || lockToggled) {
+                                    previewSpeed(SpeedHoldPreview(rate, displayLocked))
+                                    previousLocked = displayLocked
                                 }
                             }
                             if (!change.pressed) {
@@ -272,7 +277,7 @@ internal fun PlayerVideoGestures(
                                 } else if (start == GestureStart.HOLD) {
                                     val activeHold = checkNotNull(holdState)
                                     val finalRate = previousRate ?: activeHold.baseSpeed
-                                    if (activeHold.isLocked) {
+                                    if (activeHold.isLocked && canLockPlaybackSpeed(finalRate)) {
                                         speedToken = null
                                         commitLockedSpeed(finalRate, originalPlaybackSpeed)
                                     } else if (startedFromLockedSpeed) {

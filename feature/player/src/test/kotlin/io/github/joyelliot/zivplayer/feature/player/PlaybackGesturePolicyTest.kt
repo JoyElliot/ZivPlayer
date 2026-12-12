@@ -112,4 +112,42 @@ class PlaybackGesturePolicyTest {
         assertTrue(state.updateVertical(480f))
         assertFalse(state.isLocked)
     }
+
+    @Test fun normalOneXSpeedCannotInitiateLockButPreservesExistingLockWhileSlidingAcross() {
+        assertFalse(canLockPlaybackSpeed(1f))
+        assertFalse(canLockPlaybackSpeed(Float.NaN))
+        assertTrue(canLockPlaybackSpeed(0.75f))
+        assertTrue(canLockPlaybackSpeed(1.25f))
+        assertTrue(canLockPlaybackSpeed(2f))
+
+        val initialAtOneX = HoldSpeedGestureState(
+            startSpeed = 1f,
+            initialLocked = true,
+            originY = 500f,
+            lockDeltaPx = 100f,
+        )
+        assertFalse(initialAtOneX.isLocked)
+
+        val state = HoldSpeedGestureState(
+            startSpeed = 2f,
+            initialLocked = false,
+            originY = 500f,
+            lockDeltaPx = 100f,
+        )
+        // Swiping up while at 1x must not lock, and moves the anchor with the finger.
+        assertFalse(state.updateVertical(350f, canLock = false))
+        assertFalse(state.isLocked)
+        // Leaving 1x without another upward swipe must remain unlocked.
+        assertFalse(state.updateVertical(350f, canLock = true))
+        assertFalse(state.isLocked)
+        // A fresh upward swipe at non-1x locks normally.
+        assertTrue(state.updateVertical(250f, canLock = true))
+        assertTrue(state.isLocked)
+        // Sliding horizontally across 1x keeps the lock active so sliding on to 0.75x stays locked.
+        assertFalse(state.updateVertical(250f, canLock = false))
+        assertTrue(state.isLocked)
+        // Swiping down deliberately still unlocks cleanly even while passing 1x.
+        assertTrue(state.updateVertical(350f, canLock = false))
+        assertFalse(state.isLocked)
+    }
 }

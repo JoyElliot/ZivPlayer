@@ -4,9 +4,10 @@ package io.github.joyelliot.zivplayer.feature.player
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,10 +70,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.joyelliot.zivplayer.designsystem.ZivMotion
 import io.github.joyelliot.zivplayer.designsystem.ZivShapes
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -99,11 +103,22 @@ internal fun PlayerSpeedOverlay(
 ) {
     var retained by remember { mutableStateOf<SpeedIndicatorDisplay?>(null) }
     if (display != null) retained = display
-    val topOffset by animateDpAsState(
-        targetValue = if (avoidTopBar && display != null && !display.holding) 66.dp else 20.dp,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 560f),
-        label = "speed_pill_top_offset",
-    )
+    val topOffset = remember { Animatable(20.dp, Dp.VectorConverter) }
+    var wasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(display != null, display?.holding, avoidTopBar) {
+        if (display != null) {
+            val target = if (avoidTopBar && !display.holding) 66.dp else 20.dp
+            if (!wasVisible) {
+                topOffset.snapTo(target)
+                wasVisible = true
+            } else {
+                topOffset.animateTo(target, spring(dampingRatio = 0.86f, stiffness = 560f))
+            }
+        } else {
+            delay(130)
+            wasVisible = false
+        }
+    }
     val view = LocalView.current
     val unlockSwipeThresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
     val currentOnUnlock by rememberUpdatedState(onUnlock)
@@ -112,7 +127,7 @@ internal fun PlayerSpeedOverlay(
         visible = display != null,
         modifier = modifier
             .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
-            .padding(top = topOffset),
+            .padding(top = topOffset.value),
         enter = fadeIn(tween(120)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.90f),
         exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
     ) {
@@ -221,7 +236,11 @@ internal fun PlayerSpeedOverlay(
             ) {
                 BasicText(
                     text = stringResource(
-                        if (shown.locked) R.string.player_speed_hint_locked else R.string.player_speed_hint_slide_lock,
+                        when {
+                            shown.locked -> R.string.player_speed_hint_locked
+                            canLockPlaybackSpeed(shown.rate) -> R.string.player_speed_hint_slide_lock
+                            else -> R.string.player_speed_hint_release_restore
+                        },
                     ),
                     modifier = Modifier.testTag("player_speed_hold_hint"),
                     style = TextStyle(

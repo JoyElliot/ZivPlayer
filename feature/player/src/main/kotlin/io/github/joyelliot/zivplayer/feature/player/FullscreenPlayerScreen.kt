@@ -94,6 +94,8 @@ fun FullscreenPlayerScreen(
     var speedPreview by remember(state.playbackIdentity) { mutableStateOf<SpeedHoldPreview?>(null) }
     var lockedSpeedRate by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
     var lockedSpeedRestore by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
+    var lockedSpeedPillVisible by remember(state.playbackIdentity) { mutableStateOf(false) }
+    var lockedSpeedPillRevision by remember(state.playbackIdentity) { mutableIntStateOf(0) }
     var sliderPosition by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
     var interactionRevision by remember { mutableIntStateOf(0) }
     var levelPreview by remember(state.playbackIdentity) { mutableStateOf<Pair<Boolean, Float>?>(null) }
@@ -154,12 +156,32 @@ fun FullscreenPlayerScreen(
     }
 
     val hasError = state.playbackStatus == PlayerPlaybackStatus.ERROR || state.errorMessage != null
+    val controlsShowing = controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible
     LaunchedEffect(state.playWhenReady, state.playbackStatus, hasError) {
         if (!state.playWhenReady || hasError || state.playbackStatus == PlayerPlaybackStatus.ENDED) controlsVisible = true
         if (hasError) {
             locked = false
             lockedSpeedRate = null
             lockedSpeedRestore = null
+            lockedSpeedPillVisible = false
+        }
+    }
+    LaunchedEffect(controlsShowing) {
+        if (controlsShowing) lockedSpeedPillVisible = false
+    }
+    LaunchedEffect(
+        lockedSpeedRate,
+        lockedSpeedPillVisible,
+        lockedSpeedPillRevision,
+        controlsShowing,
+        speedPreview != null,
+        menuPage != null,
+        queueVisible,
+    ) {
+        if (lockedSpeedRate != null && lockedSpeedPillVisible && !controlsShowing &&
+            speedPreview == null && menuPage == null && !queueVisible) {
+            delay(3_000)
+            lockedSpeedPillVisible = false
         }
     }
     LaunchedEffect(controlsVisible, state.playbackIdentity, state.playWhenReady, state.playbackStatus,
@@ -221,7 +243,10 @@ fun FullscreenPlayerScreen(
                 onSeekTo = onSeekTo, onBeginTemporarySpeed = onBeginTemporarySpeed,
                 onTemporarySpeedChange = onTemporarySpeedChange, onEndTemporarySpeed = onEndTemporarySpeed,
                 onSeekPreview = { seekPreview = it; if (it != null) onSeekPreviewTo(it) else onSeekPreviewFinished() },
-                onSpeedPreview = { speedPreview = it },
+                onSpeedPreview = {
+                    if (it != null) controlsVisible = false
+                    speedPreview = it
+                },
                 onGestureActive = { gestureActive = it; if (!it) interactionRevision++ },
                 lockedSpeedRate = lockedSpeedRate,
                 onCommitLockedSpeed = { rate, preHoldSpeed ->
@@ -229,12 +254,15 @@ fun FullscreenPlayerScreen(
                         lockedSpeedRestore = preHoldSpeed
                     }
                     lockedSpeedRate = rate
+                    lockedSpeedPillVisible = true
+                    lockedSpeedPillRevision++
                     onPlaybackSpeedChange(rate)
                 },
                 onUnlockLockedSpeed = {
                     val restore = lockedSpeedRestore ?: 1f
                     lockedSpeedRate = null
                     lockedSpeedRestore = null
+                    lockedSpeedPillVisible = false
                     onPlaybackSpeedChange(restore)
                 },
                 brightness = brightness, onBrightnessChange = onBrightnessChange, onVolumeChange = onVolumeChange,
@@ -259,7 +287,7 @@ fun FullscreenPlayerScreen(
                 onPinchActive = { pinchActive = it },
                 modifier = Modifier.matchParentSize())
             AnimatedVisibility(
-                controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
+                controlsShowing,
                 Modifier.matchParentSize(),
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(140)),
@@ -558,23 +586,25 @@ fun FullscreenPlayerScreen(
                         locked = checkNotNull(speedPreview).locked,
                         holding = true,
                     )
-                    lockedSpeedRate != null -> SpeedIndicatorDisplay(
-                        rate = checkNotNull(lockedSpeedRate),
-                        locked = true,
-                        holding = false,
-                    )
+                    lockedSpeedRate != null && (lockedSpeedPillVisible || controlsShowing) && menuPage == null && !queueVisible ->
+                        SpeedIndicatorDisplay(
+                            rate = checkNotNull(lockedSpeedRate),
+                            locked = true,
+                            holding = false,
+                        )
                     else -> null
                 }
                 PlayerSpeedOverlay(
                     display = speedDisplay,
                     isPlaying = state.playWhenReady,
-                    avoidTopBar = controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
+                    avoidTopBar = controlsShowing,
                     interactive = interactionEnabled && !locked && menuPage == null && !queueVisible,
                     contentInsets = contentInsets,
                     onUnlock = {
                         val restore = lockedSpeedRestore ?: 1f
                         lockedSpeedRate = null
                         lockedSpeedRestore = null
+                        lockedSpeedPillVisible = false
                         onPlaybackSpeedChange(restore)
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -659,6 +689,7 @@ fun FullscreenPlayerScreen(
                         { rate ->
                             lockedSpeedRate = null
                             lockedSpeedRestore = null
+                            lockedSpeedPillVisible = false
                             onPlaybackSpeedChange(rate)
                         },
                         onVolumeChange,
