@@ -70,4 +70,18 @@
     <string name="library_partial_access_hint">当前仅显示已选中的部分本机视频，可随时管理授权范围。</string>
     <string name="library_refresh_device">刷新本机媒体</string>
     <string name="library_device_scope">来自系统媒体库（MediaStore）自动索引。</string>
+    <string name="library_continue_watching">继续观看</string>
+    <string name="library_resume_at">继续播放 %1$s</string>
+    <string name="library_view_grid">切换为网格视图</string>
+    <string name="library_view_list">切换为列表视图</string>
+    <string name="library_detail_duration">时长</string>
+    <string name="library_detail_resolution">分辨率</string>
+    <string name="library_select_items">多选管理</string>
+    <string name="library_selected_count">已选 %1$d 项</string>
+    <string name="library_select_all">全选</string>
+    <string name="library_clear_selection">取消全选</string>
+    <string name="library_play_selected">播放</string>
+    <string name="library_share">分享</string>
+    <string name="library_delete_file">删除文件</string>
+    <string name="library_delete_selected">删除</string>
 </resources>

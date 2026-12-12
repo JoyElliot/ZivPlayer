@@ -35,7 +35,13 @@ interface LibraryFolderGateway {
     fun observeAudioAccess(): Flow<MediaStoreAccessState> = flowOf(MediaStoreAccessState.DENIED)
     fun refreshSystemLibrary() = Unit
     suspend fun setSystemFavorite(sourceUri: DurableMediaUri, favorite: Boolean) = Unit
+    suspend fun setSystemFavorites(sourceUris: Collection<DurableMediaUri>, favorite: Boolean) {
+        sourceUris.forEach { setSystemFavorite(it, favorite) }
+    }
     suspend fun setSystemHidden(sourceUri: DurableMediaUri, hidden: Boolean) = Unit
+    suspend fun setSystemHiddenBatch(sourceUris: Collection<DurableMediaUri>, hidden: Boolean) {
+        sourceUris.forEach { setSystemHidden(it, hidden) }
+    }
 }
 
 interface LibraryMessages {
@@ -172,11 +178,31 @@ class LibraryViewModel(
         }
     }
 
+    fun setFavorites(items: List<LibraryMedia>, favorite: Boolean) = operation {
+        val (systemItems, safItems) = items.partition { it.folderId == MEDIASTORE_FOLDER_ID }
+        if (systemItems.isNotEmpty()) {
+            folderGateway.setSystemFavorites(systemItems.map { it.sourceUri }, favorite)
+        }
+        safItems.forEach { item ->
+            repository.setFavorite(item.folderId, item.sourceUri, favorite)
+        }
+    }
+
     fun setHidden(item: LibraryMedia) = operation {
         if (item.folderId == MEDIASTORE_FOLDER_ID) {
             folderGateway.setSystemHidden(item.sourceUri, !item.hidden)
         } else {
             repository.setHidden(item.folderId, item.sourceUri, !item.hidden)
+        }
+    }
+
+    fun setHiddenBatch(items: List<LibraryMedia>, hidden: Boolean) = operation {
+        val (systemItems, safItems) = items.partition { it.folderId == MEDIASTORE_FOLDER_ID }
+        if (systemItems.isNotEmpty()) {
+            folderGateway.setSystemHiddenBatch(systemItems.map { it.sourceUri }, hidden)
+        }
+        safItems.forEach { item ->
+            repository.setHidden(item.folderId, item.sourceUri, hidden)
         }
     }
 

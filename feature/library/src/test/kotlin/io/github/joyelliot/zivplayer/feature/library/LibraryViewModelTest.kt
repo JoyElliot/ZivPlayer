@@ -225,6 +225,27 @@ class LibraryViewModelTest {
         assertEquals(1, gateway.systemRefreshes)
     }
 
+    @Test
+    fun batchFavoriteAndHiddenPartitionSystemAndSafItemsCleanly() = runTest(dispatcher) {
+        val repo = FakeLibraryRepository()
+        val gateway = FakeFolderGateway()
+        val vm = LibraryViewModel(repo, gateway, TestMessages)
+        advanceUntilIdle()
+
+        val safClip = sampleMedia("saf-1", "Movie.mkv")
+        val systemClip = sampleMedia(MEDIASTORE_FOLDER_ID, "Clip.mp4")
+            .copy(sourceUri = DurableMediaUri("content://media/external/video/media/9"))
+
+        vm.setFavorites(listOf(safClip, systemClip), true)
+        vm.setHiddenBatch(listOf(safClip, systemClip), true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(Triple("saf-1", safClip.sourceUri, true)), repo.favoriteCalls)
+        assertEquals(listOf(Triple("saf-1", safClip.sourceUri, true)), repo.hiddenCalls)
+        assertEquals(listOf(systemClip.sourceUri to true), gateway.systemFavorites)
+        assertEquals(listOf(systemClip.sourceUri to true), gateway.systemHidden)
+    }
+
     private fun sampleFolder(id: String) = LibraryFolder(
         id = id,
         sourceUri = DurableMediaUri("content://tree/$id"),

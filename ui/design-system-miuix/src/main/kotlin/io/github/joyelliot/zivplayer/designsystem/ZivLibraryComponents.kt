@@ -3,9 +3,11 @@
 package io.github.joyelliot.zivplayer.designsystem
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -128,6 +130,7 @@ val LocalZivLibraryRowAnchor = compositionLocalOf<ZivLibraryRowAnchor?> { null }
 val LocalZivLibraryRowExpansion = compositionLocalOf<ZivLibraryRowExpansion?> { null }
 
 /** The row and its trailing action have separate touch targets and accessibility actions. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ZivLibraryRow(
     title: String,
@@ -137,6 +140,7 @@ fun ZivLibraryRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -172,7 +176,26 @@ fun ZivLibraryRow(
             .then(surface)
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
             .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.28f), shape) else Modifier)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                },
+            )
             .then(if (expansion == null) Modifier else Modifier.layout { measurable, constraints ->
                 val content = measurable.measure(constraints)
                 val height = expansion.originalHeight + expansion.addedHeight()

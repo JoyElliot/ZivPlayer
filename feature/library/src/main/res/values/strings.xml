@@ -70,4 +70,18 @@
     <string name="library_partial_access_hint">Showing only selected device videos. Manage access to add more.</string>
     <string name="library_refresh_device">Refresh device media</string>
     <string name="library_device_scope">Automatically indexed from Android MediaStore.</string>
+    <string name="library_continue_watching">Continue watching</string>
+    <string name="library_resume_at">Resume %1$s</string>
+    <string name="library_view_grid">Switch to grid view</string>
+    <string name="library_view_list">Switch to list view</string>
+    <string name="library_detail_duration">Duration</string>
+    <string name="library_detail_resolution">Resolution</string>
+    <string name="library_select_items">Select items</string>
+    <string name="library_selected_count">%1$d selected</string>
+    <string name="library_select_all">Select all</string>
+    <string name="library_clear_selection">Clear selection</string>
+    <string name="library_play_selected">Play</string>
+    <string name="library_share">Share</string>
+    <string name="library_delete_file">Delete file</string>
+    <string name="library_delete_selected">Delete</string>
 </resources>
