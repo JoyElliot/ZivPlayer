@@ -33,9 +33,54 @@ internal fun gestureSeekPosition(startMs: Long, durationMs: Long, distanceFracti
         .coerceIn(0.0, durationMs.toDouble()).roundToLong()
 }
 
-/** Long press starts at 2x; horizontal movement selects slow motion through 4x in 0.25x steps. */
-internal fun gesturePlaybackSpeed(distanceFraction: Float): Float {
-    if (!distanceFraction.isFinite()) return 2f
-    val speed = 2f + distanceFraction.coerceIn(-1f, 1f) * 4f
+/** Long press starts at [startSpeed] (default 2x); horizontal movement selects 0.25x through 4x in 0.25x steps. */
+internal fun gesturePlaybackSpeed(distanceFraction: Float, startSpeed: Float = 2f): Float {
+    val base = if (startSpeed.isFinite()) startSpeed.coerceIn(0.25f, 4f) else 2f
+    if (!distanceFraction.isFinite()) return base
+    val speed = base + distanceFraction.coerceIn(-1f, 1f) * 4f
     return (speed * 4f).roundToInt().div(4f).coerceIn(0.25f, 4f)
+}
+
+/**
+ * Tracks vertical swipe-up-to-lock and swipe-down-to-unlock hysteresis during a hold-speed gesture.
+ * Relative anchoring lets the user lock by sliding upward [lockDeltaPx] from their lowest touch point,
+ * and unlock by sliding downward [lockDeltaPx] from their highest locked point.
+ */
+internal class HoldSpeedGestureState(
+    startSpeed: Float = 2f,
+    initialLocked: Boolean = false,
+    originY: Float = 0f,
+    private val lockDeltaPx: Float,
+) {
+    val baseSpeed: Float = if (startSpeed.isFinite()) startSpeed.coerceIn(0.25f, 4f) else 2f
+    var isLocked: Boolean = initialLocked
+        private set
+    private var anchorY: Float = originY
+
+    /** Returns true when [isLocked] flipped so the caller can trigger a subtle haptic tick. */
+    fun updateVertical(currentY: Float): Boolean {
+        if (!currentY.isFinite() || lockDeltaPx <= 0f) return false
+        return if (!isLocked) {
+            if (currentY > anchorY) anchorY = currentY
+            if (anchorY - currentY >= lockDeltaPx) {
+                isLocked = true
+                anchorY = currentY
+                true
+            } else {
+                false
+            }
+        } else {
+            if (currentY < anchorY) anchorY = currentY
+            if (currentY - anchorY >= lockDeltaPx) {
+                isLocked = false
+                anchorY = currentY
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    fun speedForHorizontalFraction(distanceFraction: Float): Float =
+        gesturePlaybackSpeed(distanceFraction, startSpeed = baseSpeed)
 }

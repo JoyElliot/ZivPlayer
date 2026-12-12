@@ -91,7 +91,9 @@ fun FullscreenPlayerScreen(
     var unlockVisible by remember { mutableStateOf(true) }
     var gestureActive by remember { mutableStateOf(false) }
     var seekPreview by remember(state.playbackIdentity) { mutableStateOf<Long?>(null) }
-    var speedPreview by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
+    var speedPreview by remember(state.playbackIdentity) { mutableStateOf<SpeedHoldPreview?>(null) }
+    var lockedSpeedRate by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
+    var lockedSpeedRestore by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
     var sliderPosition by remember(state.playbackIdentity) { mutableStateOf<Float?>(null) }
     var interactionRevision by remember { mutableIntStateOf(0) }
     var levelPreview by remember(state.playbackIdentity) { mutableStateOf<Pair<Boolean, Float>?>(null) }
@@ -154,7 +156,11 @@ fun FullscreenPlayerScreen(
     val hasError = state.playbackStatus == PlayerPlaybackStatus.ERROR || state.errorMessage != null
     LaunchedEffect(state.playWhenReady, state.playbackStatus, hasError) {
         if (!state.playWhenReady || hasError || state.playbackStatus == PlayerPlaybackStatus.ENDED) controlsVisible = true
-        if (hasError) locked = false
+        if (hasError) {
+            locked = false
+            lockedSpeedRate = null
+            lockedSpeedRestore = null
+        }
     }
     LaunchedEffect(controlsVisible, state.playbackIdentity, state.playWhenReady, state.playbackStatus,
         hasError, gestureActive, sliderPosition, menuPage, queueVisible, interactionRevision, interactionEnabled) {
@@ -217,6 +223,20 @@ fun FullscreenPlayerScreen(
                 onSeekPreview = { seekPreview = it; if (it != null) onSeekPreviewTo(it) else onSeekPreviewFinished() },
                 onSpeedPreview = { speedPreview = it },
                 onGestureActive = { gestureActive = it; if (!it) interactionRevision++ },
+                lockedSpeedRate = lockedSpeedRate,
+                onCommitLockedSpeed = { rate, preHoldSpeed ->
+                    if (lockedSpeedRestore == null) {
+                        lockedSpeedRestore = preHoldSpeed
+                    }
+                    lockedSpeedRate = rate
+                    onPlaybackSpeedChange(rate)
+                },
+                onUnlockLockedSpeed = {
+                    val restore = lockedSpeedRestore ?: 1f
+                    lockedSpeedRate = null
+                    lockedSpeedRestore = null
+                    onPlaybackSpeedChange(restore)
+                },
                 brightness = brightness, onBrightnessChange = onBrightnessChange, onVolumeChange = onVolumeChange,
                 onLevelPreview = { left, value -> levelPreview = value?.let { left to it } },
                 onDoubleTapSeek = { delta ->
@@ -501,32 +521,23 @@ fun FullscreenPlayerScreen(
 
                 val activeHint = when {
                     levelPreview != null -> null
-                    pinchActive -> false to stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom))
-                    speedPreview != null -> true to stringResource(R.string.player_hold_speed, formatPlaybackSpeed(checkNotNull(speedPreview)))
-                    seekPreview != null -> false to stringResource(
+                    pinchActive -> stringResource(R.string.player_zoom_indicator, formatPlaybackSpeed(videoTransform.zoom))
+                    seekPreview != null -> stringResource(
                         R.string.player_seek_preview,
                         formatPlaybackTime(checkNotNull(seekPreview)),
                         state.durationMs?.let(::formatPlaybackTime).orEmpty(),
                     )
                     else -> null
                 }
-                var lastHint by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                var lastHint by remember { mutableStateOf<String?>(null) }
                 if (activeHint != null) lastHint = activeHint
-                val isSpeedTop = (activeHint ?: lastHint)?.first == true
                 AnimatedVisibility(
                     visible = activeHint != null,
-                    modifier = Modifier
-                        .align(if (isSpeedTop) Alignment.TopCenter else Alignment.Center)
-                        .then(
-                            if (isSpeedTop) Modifier
-                                .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
-                                .padding(top = 20.dp)
-                            else Modifier,
-                        ),
+                    modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(tween(120)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.90f),
                     exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
                 ) {
-                    lastHint?.let { (isSpeed, text) ->
+                    lastHint?.let { text ->
                         Row(
                             Modifier
                                 .clip(ZivShapes.Capsule)
@@ -536,13 +547,38 @@ fun FullscreenPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (isSpeed) {
-                                ZivPlaybackGlyph(ZivPlaybackIcon.SPEED, Modifier.size(18.dp), color = Color(0xFF52B9FF))
-                            }
                             ZivPlaybackText(text, maxLines = 1)
                         }
                     }
                 }
+
+                val speedDisplay = when {
+                    speedPreview != null -> SpeedIndicatorDisplay(
+                        rate = checkNotNull(speedPreview).rate,
+                        locked = checkNotNull(speedPreview).locked,
+                        holding = true,
+                    )
+                    lockedSpeedRate != null -> SpeedIndicatorDisplay(
+                        rate = checkNotNull(lockedSpeedRate),
+                        locked = true,
+                        holding = false,
+                    )
+                    else -> null
+                }
+                PlayerSpeedOverlay(
+                    display = speedDisplay,
+                    isPlaying = state.playWhenReady,
+                    avoidTopBar = controlsVisible && !locked && !gestureActive && menuPage == null && !queueVisible,
+                    interactive = interactionEnabled && !locked && menuPage == null && !queueVisible,
+                    contentInsets = contentInsets,
+                    onUnlock = {
+                        val restore = lockedSpeedRestore ?: 1f
+                        lockedSpeedRate = null
+                        lockedSpeedRestore = null
+                        onPlaybackSpeedChange(restore)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
 
                 DoubleTapSeekOverlay(
                     feedback = doubleTapFeedback,
@@ -594,7 +630,7 @@ fun FullscreenPlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
-                    .padding(top = 66.dp, start = 24.dp, end = 24.dp),
+                    .padding(top = if (lockedSpeedRate != null) 110.dp else 66.dp, start = 24.dp, end = 24.dp),
                 enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.86f, stiffness = 560f)) { -it / 3 },
                 exit = fadeOut(tween(120)),
             ) {
@@ -620,7 +656,11 @@ fun FullscreenPlayerScreen(
                     PlayerQuickMenu(
                         state,
                         { menuPage = null; reveal() },
-                        onPlaybackSpeedChange,
+                        { rate ->
+                            lockedSpeedRate = null
+                            lockedSpeedRestore = null
+                            onPlaybackSpeedChange(rate)
+                        },
                         onVolumeChange,
                         onRepeatModeChange,
                         onSelectTrack,

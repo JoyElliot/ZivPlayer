@@ -3,6 +3,8 @@
 package io.github.joyelliot.zivplayer.feature.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackGesturePolicyTest {
@@ -53,5 +55,61 @@ class PlaybackGesturePolicyTest {
         assertEquals(4f, gesturePlaybackSpeed(1f))
         assertEquals(2.25f, gesturePlaybackSpeed(0.06f))
         assertEquals(2f, gesturePlaybackSpeed(Float.NaN))
+    }
+
+    @Test fun heldGestureSupportsCustomStartingSpeed() {
+        assertEquals(3f, gesturePlaybackSpeed(0f, startSpeed = 3f))
+        assertEquals(2f, gesturePlaybackSpeed(-0.25f, startSpeed = 3f))
+        assertEquals(4f, gesturePlaybackSpeed(0.5f, startSpeed = 3f))
+        assertEquals(0.25f, gesturePlaybackSpeed(-1f, startSpeed = 1.5f))
+        assertEquals(2f, gesturePlaybackSpeed(0f, startSpeed = Float.NaN))
+    }
+
+    @Test fun holdSpeedStateLocksOnUpwardSwipeAndUnlocksOnDownwardSwipe() {
+        val state = HoldSpeedGestureState(
+            startSpeed = 2f,
+            initialLocked = false,
+            originY = 500f,
+            lockDeltaPx = 100f,
+        )
+        assertFalse(state.isLocked)
+        // Small jitter below threshold must not toggle lock.
+        assertFalse(state.updateVertical(440f))
+        assertFalse(state.isLocked)
+        // Crossing upward threshold locks and reports transition.
+        assertTrue(state.updateVertical(400f))
+        assertTrue(state.isLocked)
+        // Continuing upward updates peak without re-triggering.
+        assertFalse(state.updateVertical(320f))
+        assertTrue(state.isLocked)
+        // Small downward drift from peak (320 -> 390) stays locked.
+        assertFalse(state.updateVertical(390f))
+        assertTrue(state.isLocked)
+        // Reaching lockDeltaPx below peak (320 -> 420) unlocks cleanly.
+        assertTrue(state.updateVertical(420f))
+        assertFalse(state.isLocked)
+        // Sliding downward further tracks new low anchor; sliding upward from it locks again.
+        assertFalse(state.updateVertical(480f))
+        assertFalse(state.isLocked)
+        assertTrue(state.updateVertical(380f))
+        assertTrue(state.isLocked)
+    }
+
+    @Test fun holdSpeedStateStartedFromLockedSpeedUnlocksDownwardAndAdjustsFromLockedBase() {
+        val state = HoldSpeedGestureState(
+            startSpeed = 3f,
+            initialLocked = true,
+            originY = 400f,
+            lockDeltaPx = 80f,
+        )
+        assertTrue(state.isLocked)
+        assertEquals(3f, state.speedForHorizontalFraction(0f))
+        assertEquals(2f, state.speedForHorizontalFraction(-0.25f))
+        assertFalse(state.updateVertical(Float.NaN))
+        assertTrue(state.isLocked)
+        assertFalse(state.updateVertical(460f))
+        assertTrue(state.isLocked)
+        assertTrue(state.updateVertical(480f))
+        assertFalse(state.isLocked)
     }
 }

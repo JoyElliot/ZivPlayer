@@ -2,6 +2,7 @@
 
 package io.github.joyelliot.zivplayer.feature.player
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -10,17 +11,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private enum class GestureStart { TAP, SEEK, LEVEL, HOLD, PINCH, CANCEL }
+
+internal data class SpeedHoldPreview(
+    val rate: Float,
+    val locked: Boolean,
+)
 
 /** The video owns one recognizer. Controls are siblings above this layer and win hit testing. */
 @Composable
@@ -34,8 +43,11 @@ internal fun PlayerVideoGestures(
     onTemporarySpeedChange: (Long, Float) -> Unit,
     onEndTemporarySpeed: (Long) -> Unit,
     onSeekPreview: (Long?) -> Unit,
-    onSpeedPreview: (Float?) -> Unit,
+    onSpeedPreview: (SpeedHoldPreview?) -> Unit,
     onGestureActive: (Boolean) -> Unit,
+    lockedSpeedRate: Float? = null,
+    onCommitLockedSpeed: (Float, Float) -> Unit = { _, _ -> },
+    onUnlockLockedSpeed: () -> Unit = {},
     brightness: Float? = null,
     onBrightnessChange: (Float) -> Unit = {},
     onVolumeChange: (Float) -> Unit = {},
@@ -57,6 +69,9 @@ internal fun PlayerVideoGestures(
     val previewSeek by rememberUpdatedState(onSeekPreview)
     val previewSpeed by rememberUpdatedState(onSpeedPreview)
     val gestureActive by rememberUpdatedState(onGestureActive)
+    val currentLockedSpeed by rememberUpdatedState(lockedSpeedRate)
+    val commitLockedSpeed by rememberUpdatedState(onCommitLockedSpeed)
+    val unlockLockedSpeed by rememberUpdatedState(onUnlockLockedSpeed)
     val currentBrightness by rememberUpdatedState(brightness)
     val setBrightness by rememberUpdatedState(onBrightnessChange)
     val setVolume by rememberUpdatedState(onVolumeChange)
@@ -66,6 +81,8 @@ internal fun PlayerVideoGestures(
     val pinchActive by rememberUpdatedState(onPinchActive)
     val scope = rememberCoroutineScope()
     val configuration = LocalViewConfiguration.current
+    val view = LocalView.current
+    val lockThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
     val description = stringResource(R.string.player_video_area)
     var singleTapJob by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(enabled, state.playbackIdentity, state.mediaId) { onDispose { singleTapJob?.cancel() } }
@@ -195,13 +212,24 @@ internal fun PlayerVideoGestures(
                         lastTapTime = Long.MIN_VALUE
                         if (start == GestureStart.SEEK && (!current.canSeek || duration == null)) return@awaitEachGesture
                         if (start == GestureStart.LEVEL && (originalLevel == null || (!brightnessGesture && !current.canSetVolume))) return@awaitEachGesture
+                        val startedFromLockedSpeed = start == GestureStart.HOLD && currentLockedSpeed != null
+                        val originalPlaybackSpeed = current.playbackSpeed
+                        var holdState: HoldSpeedGestureState? = null
                         if (start == GestureStart.HOLD) {
                             if (!current.playWhenReady || !current.canSetSpeed) return@awaitEachGesture
                             speedToken = beginSpeed() ?: return@awaitEachGesture
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            holdState = HoldSpeedGestureState(
+                                startSpeed = currentLockedSpeed ?: 2f,
+                                initialLocked = startedFromLockedSpeed,
+                                originY = latest.position.y,
+                                lockDeltaPx = lockThresholdPx,
+                            )
                         }
                         gestureActive(true)
                         var target = originalPosition
                         var previousRate: Float? = null
+                        var previousLocked: Boolean? = null
                         var previousLevel: Float? = null
                         var change = latest
                         while (true) {
@@ -222,15 +250,36 @@ internal fun PlayerVideoGestures(
                                     previousLevel = level
                                 }
                             } else {
-                                val rate = gesturePlaybackSpeed(fraction)
-                                if (rate != previousRate) {
+                                val activeHold = checkNotNull(holdState)
+                                val lockToggled = activeHold.updateVertical(change.position.y)
+                                if (lockToggled) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                                val rate = activeHold.speedForHorizontalFraction(fraction)
+                                val rateChanged = rate != previousRate
+                                if (rateChanged) {
                                     updateSpeed(checkNotNull(speedToken), rate)
-                                    previewSpeed(rate)
                                     previousRate = rate
+                                }
+                                if (rateChanged || activeHold.isLocked != previousLocked || lockToggled) {
+                                    previewSpeed(SpeedHoldPreview(rate, activeHold.isLocked))
+                                    previousLocked = activeHold.isLocked
                                 }
                             }
                             if (!change.pressed) {
-                                if (start == GestureStart.SEEK && current.canSeek) seek(target)
+                                if (start == GestureStart.SEEK && current.canSeek) {
+                                    seek(target)
+                                } else if (start == GestureStart.HOLD) {
+                                    val activeHold = checkNotNull(holdState)
+                                    val finalRate = previousRate ?: activeHold.baseSpeed
+                                    if (activeHold.isLocked) {
+                                        speedToken = null
+                                        commitLockedSpeed(finalRate, originalPlaybackSpeed)
+                                    } else if (startedFromLockedSpeed) {
+                                        speedToken = null
+                                        unlockLockedSpeed()
+                                    }
+                                }
                                 break
                             }
                             val event = awaitPointerEvent()

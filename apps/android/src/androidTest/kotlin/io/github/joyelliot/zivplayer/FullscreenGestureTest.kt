@@ -32,6 +32,7 @@ class FullscreenGestureTest {
     private var playPause = 0
     private val seeks = mutableListOf<Long>()
     private val rates = mutableListOf<Float>()
+    private val committedSpeeds = mutableListOf<Float>()
     private val ended = mutableListOf<Long>()
     private var token = 0L
     private val brightness = mutableListOf<Float>()
@@ -146,6 +147,48 @@ class FullscreenGestureTest {
         compose.runOnIdle { assertEquals(0, playPause) }
     }
 
+    @Test fun holdSwipeUpLocksSpeedAndSwipeDownOrPillTapUnlocks() {
+        showPlayer()
+        // Hold and slide up to lock at 2x.
+        video().performTouchInput { down(Offset(width * 0.5f, height * 0.65f)) }
+        compose.mainClock.advanceTimeBy(650)
+        compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed()
+        video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.35f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(200)
+        compose.runOnIdle {
+            assertEquals(listOf(2f), committedSpeeds)
+            assertTrue(ended.isEmpty())
+        }
+        compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed()
+
+        // Hold again while locked and slide down to unlock back to original 1x.
+        video().performTouchInput { down(Offset(width * 0.5f, height * 0.35f)) }
+        compose.mainClock.advanceTimeBy(650)
+        video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.65f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(250)
+        compose.runOnIdle {
+            assertEquals(listOf(2f, 1f), committedSpeeds)
+            assertTrue(ended.isEmpty())
+        }
+        compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
+
+        // Lock again and unlock directly via tapping the top speed capsule.
+        video().performTouchInput { down(Offset(width * 0.5f, height * 0.65f)) }
+        compose.mainClock.advanceTimeBy(650)
+        video().performTouchInput { moveTo(Offset(width * 0.5f, height * 0.35f)) }
+        compose.mainClock.advanceTimeByFrame()
+        video().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithTag("player_speed_overlay").assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(250)
+        compose.runOnIdle { assertEquals(listOf(2f, 1f, 2f, 1f), committedSpeeds) }
+        compose.onNodeWithTag("player_speed_overlay").assertDoesNotExist()
+    }
+
     @Test fun quickMenuControlsConsumeTouchesAndDismiss() {
         showPlayer()
         compose.onNodeWithContentDescription(context.getString(PlayerR.string.player_quick_menu)).performTouchInput { click() }
@@ -191,7 +234,7 @@ class FullscreenGestureTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             FullscreenPlayerScreen(state.value, videoContent = { Box {} }, onExit = {}, onPlayPause = { playPause++ },
-                onSeekTo = { seeks += it }, onPlaybackSpeedChange = {}, onVolumeChange = { volumes += it }, onRepeatModeChange = {},
+                onSeekTo = { seeks += it }, onPlaybackSpeedChange = { committedSpeeds += it; state.value = state.value.copy(playbackSpeed = it) }, onVolumeChange = { volumes += it }, onRepeatModeChange = {},
                 onSelectTrack = { _, _ -> }, onOpenSubtitle = {}, onBeginTemporarySpeed = { ++token },
                 onTemporarySpeedChange = { _, rate -> rates += rate }, onEndTemporarySpeed = { ended += it },
                 brightness = 0.5f, onBrightnessChange = { brightness += it })
