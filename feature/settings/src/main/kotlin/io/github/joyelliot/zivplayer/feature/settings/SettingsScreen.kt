@@ -356,13 +356,16 @@ fun SettingsDetailScreen(
                     )
                     fonts.forEach { font ->
                         ZivSettingsDivider()
+                        val safeFamily = font.fontFamily?.trim()?.takeIf {
+                            it.isNotBlank() && it.length <= 160 && it.none(Char::isISOControl)
+                        } ?: font.title.trim().filterNot(Char::isISOControl).take(160).ifBlank { font.id.value }
                         FontChoiceRow(
                             title = font.fontFamily ?: font.title,
                             detail = "${font.title} · ${maxOf(1L, font.sizeBytes / 1024)} KiB",
                             selected = font.id == options.subtitleFont,
                             onSelect = {
                                 onUpdate {
-                                    it.copy(options = it.options.copy(subtitleFont = font.id, subtitleFontFamily = font.fontFamily))
+                                    it.copy(options = it.options.copy(subtitleFont = font.id, subtitleFontFamily = safeFamily))
                                 }
                             },
                             onDelete = if (!busy) ({ onDelete(font) }) else null,

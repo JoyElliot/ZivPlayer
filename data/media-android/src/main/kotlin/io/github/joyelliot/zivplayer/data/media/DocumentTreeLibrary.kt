@@ -62,17 +62,29 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
         }
     }
 
-    /** Removes only the index. A tree grant still needed by history is retained. */
+    /** Removes only the index. A tree grant still needed by visible history is retained. */
     suspend fun removeFolder(id: String): Boolean = withContext(Dispatchers.IO) {
         scanGate.withLock {
         repositories.documentOperations.withLock {
             withContext(NonCancellable) removal@{
                 val folder = library.folder(id) ?: return@removal true
+                val grant = Uri.parse(folder.sourceUri.value)
                 library.remove(id)
-                releaseUnusedTreeGrant(Uri.parse(folder.sourceUri.value))
+                cleanupHiddenRowsForRemovedGrant(grant)
+                releaseUnusedTreeGrant(grant)
             }
         }
         }
+    }
+
+    private suspend fun cleanupHiddenRowsForRemovedGrant(grant: Uri) {
+        val remainingFolderGrants = library.folders().map { Uri.parse(it.sourceUri.value) }
+        val dao = repositories.database.recentMediaDao()
+        val staleHidden = dao.hiddenSourceUris().filter { raw ->
+            val uri = Uri.parse(raw)
+            grantCoversDocument(grant, uri) && remainingFolderGrants.none { grantCoversDocument(it, uri) }
+        }
+        staleHidden.chunked(500).forEach { dao.deleteHiddenBySourceUris(it) }
     }
 
     suspend fun releaseUnusedTreeGrants(): Int = withContext(Dispatchers.IO) {
@@ -86,7 +98,7 @@ class DocumentTreeLibrary(context: Context, private val repositories: MediaRepos
 
     private suspend fun releaseUnusedTreeGrant(grant: Uri): Boolean {
         if (library.folders().any { grantCoversDocument(grant, Uri.parse(it.sourceUri.value)) }) return true
-        if (repositories.database.recentMediaDao().allSourceUris().any { grantCoversDocument(grant, Uri.parse(it)) }) return true
+        if (repositories.database.recentMediaDao().visibleSourceUris().any { grantCoversDocument(grant, Uri.parse(it)) }) return true
         return runCatching {
             resolver.releasePersistableUriPermission(grant, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             resolver.persistedUriPermissions.none { it.uri == grant && it.isReadPermission }

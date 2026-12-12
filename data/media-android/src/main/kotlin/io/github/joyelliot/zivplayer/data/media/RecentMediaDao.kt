@@ -28,8 +28,14 @@ internal interface RecentMediaDao {
     @Query("SELECT * FROM recent_media WHERE source_uri IN (:sourceUris)")
     suspend fun findBySourceUris(sourceUris: List<String>): List<RecentMediaEntity>
 
-    @Query("SELECT source_uri FROM recent_media")
-    suspend fun allSourceUris(): List<String>
+    @Query("SELECT source_uri FROM recent_media WHERE visible_in_history = 1")
+    suspend fun visibleSourceUris(): List<String>
+
+    @Query("SELECT source_uri FROM recent_media WHERE visible_in_history = 0")
+    suspend fun hiddenSourceUris(): List<String>
+
+    @Query("DELETE FROM recent_media WHERE visible_in_history = 0 AND source_uri IN (:sourceUris)")
+    suspend fun deleteHiddenBySourceUris(sourceUris: List<String>): Int
 
     @Query("UPDATE recent_media SET visible_in_history = 1, last_opened_at_epoch_ms = :openedAt WHERE media_id = :mediaId")
     suspend fun markOpened(mediaId: String, openedAt: Long): Int

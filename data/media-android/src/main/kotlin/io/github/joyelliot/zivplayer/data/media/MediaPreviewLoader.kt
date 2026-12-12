@@ -10,6 +10,7 @@ import android.net.Uri
 import android.util.LruCache
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class MediaPreviewRequest(
     val sourceUri: String,
@@ -30,38 +32,58 @@ object MediaPreviewLoader {
     private const val EDGE = 512
     private const val DISK_BYTES = 48L * 1024 * 1024
     private const val UNVERSIONED_CACHE_MS = 10 * 60 * 1000L
-    private val decoder = Semaphore(1)
-    private val memory = object : LruCache<MediaPreviewRequest, Bitmap>(12 * 1024 * 1024) {
-        override fun sizeOf(key: MediaPreviewRequest, value: Bitmap) = value.allocationByteCount
+    private const val EXTRACT_TIMEOUT_MS = 8_000L
+    private const val CACHE_DIR_NAME = "media-previews-v1"
+
+    private data class CachedBitmap(val bitmap: Bitmap, val cachedAtMs: Long)
+
+    private val decoder = Semaphore(2)
+    private val extractorIo = BoundedBlockingIo("ZivPreviewExtractor")
+    private val memory = object : LruCache<MediaPreviewRequest, CachedBitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: MediaPreviewRequest, value: CachedBitmap) = value.bitmap.allocationByteCount
     }
     private val failures = LruCache<MediaPreviewRequest, Long>(128)
-    private val cachedAt = LruCache<MediaPreviewRequest, Long>(256)
 
     fun peek(request: MediaPreviewRequest): Bitmap? {
+        val entry = memory.get(request) ?: return null
         if ((request.modifiedEpochMs ?: 0L) <= 0L &&
-            System.currentTimeMillis() - (cachedAt.get(request) ?: 0L) >= UNVERSIONED_CACHE_MS) {
+            System.currentTimeMillis() - entry.cachedAtMs >= UNVERSIONED_CACHE_MS) {
             memory.remove(request)
+            return null
         }
-        return memory.get(request)
+        return entry.bitmap
+    }
+
+    suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
+        memory.evictAll()
+        failures.evictAll()
+        File(context.cacheDir, CACHE_DIR_NAME).deleteRecursively()
     }
 
     suspend fun load(context: Context, request: MediaPreviewRequest): Bitmap? = withContext(Dispatchers.IO) {
         peek(request)?.let { return@withContext it }
         val uri = Uri.parse(request.sourceUri)
         if (uri.scheme !in setOf("content", "file", "android.resource")) return@withContext null
+        val directory = File(context.cacheDir, CACHE_DIR_NAME)
+        val key = MessageDigest.getInstance("SHA-256").digest(request.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val cached = File(directory, "$key.jpg")
+
+        // Fast local disk cache lookup does not contend with slow SAF MediaMetadataRetriever decoding.
+        readCache(cached, request)?.let { hit ->
+            val timestamp = if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis()
+            memory.put(request, CachedBitmap(hit, timestamp))
+            return@withContext hit
+        }
+
         decoder.withPermit {
             currentCoroutineContext().ensureActive()
             peek(request)?.let { return@withPermit it }
             val now = android.os.SystemClock.elapsedRealtime()
             if (failures.get(request)?.let { now - it < 60_000 } == true) return@withPermit null
-            val directory = File(context.cacheDir, "media-previews-v1")
-            val key = MessageDigest.getInstance("SHA-256").digest(request.toString().toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            val cached = File(directory, "$key.jpg")
             val bitmap = try {
-                readCache(cached, request) ?: extract(context.applicationContext, uri, request.audio)?.also {
-                    cachedAt.put(request, System.currentTimeMillis())
-                    memory.put(request, it)
+                readCache(cached, request) ?: extractBounded(context.applicationContext, uri, request.audio)?.also {
+                    memory.put(request, CachedBitmap(it, System.currentTimeMillis()))
                     // Native extraction cannot be interrupted, but cancelled rows must release the
                     // decoder before JPEG compression and disk maintenance delay the next request.
                     currentCoroutineContext().ensureActive()
@@ -87,30 +109,39 @@ object MediaPreviewLoader {
             }
             // A completed native decode is still reusable if its row scrolled out of view.
             if (bitmap != null) {
-                cachedAt.put(request, if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis())
-                memory.put(request, bitmap)
-            } else failures.put(request, now)
+                val timestamp = if ((request.modifiedEpochMs ?: 0L) <= 0L && cached.isFile) cached.lastModified() else System.currentTimeMillis()
+                memory.put(request, CachedBitmap(bitmap, timestamp))
+            } else {
+                failures.put(request, now)
+            }
             currentCoroutineContext().ensureActive()
             bitmap
         }
     }
+
+    private suspend fun extractBounded(context: Context, uri: Uri, audio: Boolean): Bitmap? =
+        withTimeoutOrNull(EXTRACT_TIMEOUT_MS) {
+            val activeRetriever = AtomicReference<MediaMetadataRetriever?>()
+            extractorIo.run(onCancel = { runCatching { activeRetriever.getAndSet(null)?.release() } }) { isActive ->
+                if (!isActive()) return@run null
+                val retriever = MediaMetadataRetriever()
+                activeRetriever.set(retriever)
+                try {
+                    retriever.setDataSource(context, uri)
+                    if (!isActive()) return@run null
+                    if (audio) retriever.embeddedPicture?.let(::decodeCover)
+                    else retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, EDGE, EDGE)
+                } finally {
+                    activeRetriever.getAndSet(null)?.let { runCatching { it.release() } }
+                }
+            }
+        }
 
     private fun readCache(file: File, request: MediaPreviewRequest): Bitmap? {
         if (!file.isFile) return null
         val versioned = (request.modifiedEpochMs ?: 0L) > 0L
         if (!versioned && System.currentTimeMillis() - file.lastModified() >= UNVERSIONED_CACHE_MS) return null
         return BitmapFactory.decodeFile(file.path)?.also { if (versioned) file.setLastModified(System.currentTimeMillis()) }
-    }
-
-    private fun extract(context: Context, uri: Uri, audio: Boolean): Bitmap? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            if (audio) retriever.embeddedPicture?.let(::decodeCover)
-            else retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, EDGE, EDGE)
-        } finally {
-            retriever.release()
-        }
     }
 
     private fun decodeCover(bytes: ByteArray): Bitmap? {

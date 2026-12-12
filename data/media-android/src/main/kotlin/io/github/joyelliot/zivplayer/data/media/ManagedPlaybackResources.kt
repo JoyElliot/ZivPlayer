@@ -56,12 +56,12 @@ class ManagedPlaybackResources internal constructor(
             val allowedExtensions = extensions(kind)
             val discovered = mutableListOf<Pair<Uri, String>>()
             val queue = ArrayDeque<String>()
+            val visited = HashSet<String>()
             queue.add(DocumentsContract.getTreeDocumentId(tree))
-            var directoriesVisited = 0
-            while (queue.isNotEmpty() && directoriesVisited < 200 && discovered.size < MAX_RESOURCES) {
+            while (queue.isNotEmpty() && visited.size < 200 && discovered.size < MAX_RESOURCES) {
                 ensureActive()
                 val parentId = queue.removeFirst()
-                directoriesVisited++
+                if (!visited.add(parentId)) continue
                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
                 val projection = arrayOf(
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -77,7 +77,7 @@ class ManagedPlaybackResources internal constructor(
                                 val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
                                 val mime = cursor.getString(2)
                                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                    if (queue.size + directoriesVisited < 200) queue.add(docId)
+                                    if (docId !in visited && queue.size + visited.size < 200) queue.add(docId)
                                 } else {
                                     val ext = name.substringAfterLast('.', "").lowercase()
                                     if (ext in allowedExtensions && discovered.size < MAX_RESOURCES) {
@@ -92,7 +92,13 @@ class ManagedPlaybackResources internal constructor(
             val imported = mutableListOf<PlaybackResource>()
             for ((docUri, name) in discovered) {
                 ensureActive()
-                runCatching { import(docUri, name, kind) }.onSuccess { imported.add(it) }
+                try {
+                    imported.add(import(docUri, name, kind))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Continue importing other valid files in the selected directory.
+                }
             }
             imported
         }
@@ -109,10 +115,7 @@ class ManagedPlaybackResources internal constructor(
                 require(kind != PlaybackResourceKind.SUBTITLE || extension != "sub") {
                     "Use a text subtitle file (SRT, ASS, SSA, VTT or TTML)."
                 }
-                val current = dao.all()
-                require(current.size < MAX_RESOURCES) { "Remove an imported file before adding another." }
                 val limit = limitBytes(kind)
-                require(current.sumOf { it.sizeBytes } + limit <= MAX_TOTAL_BYTES) { "Imported files have reached the storage limit." }
                 val folder = directory(kind).apply { check(isDirectory || mkdirs()) }
                 val temp = File(folder, ".import-${UUID.randomUUID()}")
                 try {
@@ -129,7 +132,11 @@ class ManagedPlaybackResources internal constructor(
                     dao.find(id)?.let { existing ->
                         if (file(existing.model()).isFile) return@withLock existing.model()
                     }
-                    val entity = PlaybackResourceEntity(id, kind.name, safeTitle, extension, temp.length(), family)
+                    val current = dao.all()
+                    val actualSize = temp.length()
+                    require(current.size < MAX_RESOURCES) { "Remove an imported file before adding another." }
+                    require(current.sumOf { it.sizeBytes } + actualSize <= MAX_TOTAL_BYTES) { "Imported files have reached the storage limit." }
+                    val entity = PlaybackResourceEntity(id, kind.name, safeTitle, extension, actualSize, family)
                     val destination = file(entity.model())
                     // Finish the file/metadata pair even if the picker owner leaves during the final commit.
                     withContext(NonCancellable) {
@@ -163,7 +170,8 @@ class ManagedPlaybackResources internal constructor(
             .filter { file(it).isFile }.associateBy { it.id }
         preferences.update { stored ->
             val current = transform(stored)
-            val font = current.options.subtitleFont?.let(available::get)?.takeIf { it.kind == PlaybackResourceKind.FONT }
+            val font = current.options.subtitleFont?.let(available::get)
+                ?.takeIf { it.kind == PlaybackResourceKind.FONT && !it.fontFamily.isNullOrBlank() }
             current.copy(options = current.options.copy(subtitleFont = font?.id, subtitleFontFamily = font?.fontFamily,
                 shaders = ShaderChain(current.options.shaders.ids.filter { available[it]?.kind == PlaybackResourceKind.SHADER })))
         }

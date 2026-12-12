@@ -52,15 +52,21 @@ class RoomMediaLibraryRepository internal constructor(private val database: ZivM
         val folder = dao.folder(id) ?: return@withTransaction false
         if (folder.scanToken != token) return@withTransaction false
         val old = dao.mediaForFolder(id).associateBy { it.sourceUri }
-        val incoming = entries.distinctBy { it.sourceUri }.map { item ->
-            val previous = old[item.sourceUri.value]
-            LibraryMediaEntity(id, item.sourceUri.value, item.title, item.mimeType, item.relativePath,
-                item.sizeBytes, item.modifiedEpochMs, previous?.favorite ?: false, previous?.hidden ?: false)
+        val preserveOriginalIndex = !complete && status != LibraryFolderStatus.INTERRUPTED
+        val count = if (preserveOriginalIndex) {
+            // Failed or access-lost scans preserve the existing index verbatim.
+            old.size
+        } else {
+            val incoming = entries.distinctBy { it.sourceUri }.map { item ->
+                val previous = old[item.sourceUri.value]
+                LibraryMediaEntity(id, item.sourceUri.value, item.title, item.mimeType, item.relativePath,
+                    item.sizeBytes, item.modifiedEpochMs, previous?.favorite ?: false, previous?.hidden ?: false)
+            }
+            // An interrupted/partial scan must not erase files in directories which were never visited.
+            if (complete) dao.clearMedia(id)
+            dao.upsertMedia(incoming)
+            if (complete) incoming.size else (old.keys + incoming.map { it.sourceUri }).size
         }
-        // An interrupted/partial scan must not erase files in directories which were never visited.
-        if (complete) dao.clearMedia(id)
-        dao.upsertMedia(incoming)
-        val count = if (complete) incoming.size else (old.keys + incoming.map { it.sourceUri }).size
         dao.upsertFolder(folder.copy(status = status.name, scanToken = null, mediaCount = count,
             lastScanEpochMs = if (complete) System.currentTimeMillis() else folder.lastScanEpochMs,
             message = message))
