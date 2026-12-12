@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release (Dual Flavor Full + Store)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Version label for manual dry-run artifacts"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK components
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode optional release keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ZIVPLAYER_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zivplayer-release.jks"
+            echo "keystore_file=$RUNNER_TEMP/zivplayer-release.jks" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run full verification suite and build dual release artifacts
+        env:
+          ZIVPLAYER_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore_file }}
+          ZIVPLAYER_KEYSTORE_PASSWORD: ${{ secrets.ZIVPLAYER_KEYSTORE_PASSWORD }}
+          ZIVPLAYER_KEY_ALIAS: ${{ secrets.ZIVPLAYER_KEY_ALIAS }}
+          ZIVPLAYER_KEY_PASSWORD: ${{ secrets.ZIVPLAYER_KEY_PASSWORD }}
+        run: |
+          ./gradlew \
+            test \
+            testDebugUnitTest \
+            testFullDebugUnitTest \
+            testStoreDebugUnitTest \
+            lintFullRelease \
+            lintStoreRelease \
+            :apps:android:assembleFullRelease \
+            :apps:android:assembleStoreRelease \
+            :apps:android:bundleStoreRelease \
+            --console=plain
+
+      - name: Verify Room migrations and dual-flavor release artifacts
+        id: stage
+        run: |
+          VERSION="${GITHUB_REF_NAME:-${{ inputs.release_tag }}}"
+          OUT_DIR="$RUNNER_TEMP/release-artifacts"
+          mkdir -p "$OUT_DIR"
+
+          FULL_APK=$(ls apps/android/build/outputs/apk/full/release/android-full-release*.apk | head -n 1)
+          STORE_APK=$(ls apps/android/build/outputs/apk/store/release/android-store-release*.apk | head -n 1)
+          STORE_AAB=$(ls apps/android/build/outputs/bundle/storeRelease/android-store-release*.aab | head -n 1)
+
+          python3 tools/verify-media-migration.py
+          python3 tools/verify-android-artifact.py "$FULL_APK" --flavor full --report "$OUT_DIR/verify-full.json"
+          python3 tools/verify-android-artifact.py "$STORE_APK" --flavor store --report "$OUT_DIR/verify-store.json"
+          python3 tools/verify-android-artifact.py "$STORE_AAB" --flavor store --report "$OUT_DIR/verify-store-aab.json"
+
+          SUFFIX=""
+          if [ "${{ steps.signing.outputs.signed }}" != "true" ]; then
+            SUFFIX="-unsigned"
+          fi
+
+          cp "$FULL_APK" "$OUT_DIR/ZivPlayer-${VERSION}-full${SUFFIX}.apk"
+          cp "$STORE_APK" "$OUT_DIR/ZivPlayer-${VERSION}-store${SUFFIX}.apk"
+          cp "$STORE_AAB" "$OUT_DIR/ZivPlayer-${VERSION}-store${SUFFIX}.aab"
+
+          (cd "$OUT_DIR" && sha256sum ZivPlayer-* > SHA256SUMS.txt)
+          echo "out_dir=$OUT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zivplayer-dual-release
+          path: ${{ steps.stage.outputs.out_dir }}/*
+
+      - name: Publish GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.stage.outputs.out_dir }}/ZivPlayer-*
+            ${{ steps.stage.outputs.out_dir }}/SHA256SUMS.txt
+            ${{ steps.stage.outputs.out_dir }}/verify-*.json

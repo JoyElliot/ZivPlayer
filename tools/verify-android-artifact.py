@@ -263,7 +263,29 @@ def libass_libraries(abis: set[str]) -> tuple[dict, dict]:
     return result, lock["bindings"]
 
 
-def verify(apk: Path, engine: str = "exo") -> dict:
+def manifest_has_manage_external_storage(manifest_bytes: bytes) -> bool:
+    permission = "android.permission.MANAGE_EXTERNAL_STORAGE"
+    return permission.encode("utf-8") in manifest_bytes or permission.encode("utf-16le") in manifest_bytes
+
+
+def verify_aab_store_manifest(aab: Path) -> dict:
+    """Confirm a Play Store Android App Bundle omits MANAGE_EXTERNAL_STORAGE."""
+    with zipfile.ZipFile(aab) as archive:
+        manifest_bytes = archive.read("base/manifest/AndroidManifest.xml")
+    has_manage_storage = manifest_has_manage_external_storage(manifest_bytes)
+    require(not has_manage_storage, "Store AAB must not declare MANAGE_EXTERNAL_STORAGE")
+    aab_sha, aab_size = staging.digest(aab)
+    return {
+        "schemaVersion": 2,
+        "flavor": "store",
+        "artifact": aab.name,
+        "aabSha256": aab_sha,
+        "aabSizeBytes": aab_size,
+        "hasAllFilesAccessPermission": False,
+    }
+
+
+def verify(apk: Path, engine: str = "exo", flavor: str = "auto") -> dict:
     contract = None
     lock = None
     expected_methods = None
@@ -288,8 +310,16 @@ def verify(apk: Path, engine: str = "exo") -> dict:
         expected = {}
         dependency_lock = (ROOT / "apps/android/gradle.lockfile").read_text(encoding="utf-8")
         version = tomllib.loads((ROOT / "gradle/libs.versions.toml").read_text(encoding="utf-8"))["versions"]["media3"]
+        expected_configs = {
+            "fullDebugRuntimeClasspath",
+            "fullPreviewRuntimeClasspath",
+            "fullReleaseRuntimeClasspath",
+            "storeDebugRuntimeClasspath",
+            "storePreviewRuntimeClasspath",
+            "storeReleaseRuntimeClasspath",
+        }
         require(any(line.startswith(f"androidx.media3:media3-exoplayer:{version}=") and
-                    {"debugRuntimeClasspath", "previewRuntimeClasspath", "releaseRuntimeClasspath"} <= set(line.split("=", 1)[1].split(","))
+                    expected_configs <= set(line.split("=", 1)[1].split(","))
                     for line in dependency_lock.splitlines()), "ExoPlayer runtime lock differs from the version catalog")
         engine_marker = f"Media3 ExoPlayer {version}"
         # Manifest entry points keep their names in the optimized APK; Exo internals may be obfuscated.
@@ -305,9 +335,22 @@ def verify(apk: Path, engine: str = "exo") -> dict:
     found_classes, found_engine_marker = set(), False
     matroska_reflection_fields = {"extractorOutput", "subtitleSample"}
     matroska_field_matches: list[tuple[str, dict[str, str]]] = []
+    resolved_flavor = flavor
+    if resolved_flavor == "auto":
+        lower_name = apk.name.lower()
+        if "store" in lower_name:
+            resolved_flavor = "store"
+        elif "full" in lower_name:
+            resolved_flavor = "full"
     with zipfile.ZipFile(apk) as archive, apk.open("rb") as raw_apk:
         names = archive.namelist()
         require(len(names) == len(set(names)), "APK has duplicate ZIP entry names")
+        require("AndroidManifest.xml" in names, "APK is missing AndroidManifest.xml")
+        has_manage_storage = manifest_has_manage_external_storage(archive.read("AndroidManifest.xml"))
+        if resolved_flavor == "store":
+            require(not has_manage_storage, "Store APK must not declare MANAGE_EXTERNAL_STORAGE")
+        elif resolved_flavor == "full":
+            require(has_manage_storage, "Full APK is missing MANAGE_EXTERNAL_STORAGE")
         require({name for name in names if name.endswith(".so")} == set(expected),
                 "APK native inventory differs from the selected engine and locked AndroidX helpers")
         for name, item in expected.items():
@@ -360,8 +403,9 @@ def verify(apk: Path, engine: str = "exo") -> dict:
                     unobfuscated_mkv[0].get("subtitleSample") == "Landroidx/media3/common/util/ParsableByteArray;",
                     "MatroskaExtractor reflected field types changed in Media3")
     apk_sha, apk_size = staging.digest(apk)
-    report = {"schemaVersion": 2, "engine": engine, "apk": apk.name, "apkSha256": apk_sha,
-              "apkSizeBytes": apk_size, "artifacts": native_records,
+    report = {"schemaVersion": 2, "engine": engine, "flavor": resolved_flavor, "apk": apk.name,
+              "apkSha256": apk_sha, "apkSizeBytes": apk_size,
+              "hasAllFilesAccessPermission": has_manage_storage, "artifacts": native_records,
               "devicePlaybackEvidence": "not-verified", "releaseInput": False}
     if engine_marker is not None:
         report.update(
@@ -381,13 +425,26 @@ def main() -> int:
     parser.add_argument("apk", type=Path)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--engine", choices=("exo", "libmpv"), default="exo")
+    parser.add_argument("--flavor", choices=("auto", "full", "store"), default="auto")
     args = parser.parse_args()
     try:
-        report = verify(args.apk, args.engine)
+        if args.apk.suffix.lower() == ".aab":
+            report = verify_aab_store_manifest(args.apk)
+            if args.report:
+                args.report.parent.mkdir(parents=True, exist_ok=True)
+                args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            print(f"verified store AAB: {report['artifact']}; MANAGE_EXTERNAL_STORAGE absent")
+            print(f"SHA-256: {report['aabSha256']}")
+            return 0
+        report = verify(args.apk, args.engine, args.flavor)
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)
             args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"verified APK: {report['apk']}; engine={args.engine}; {len(report['artifacts'])} verified native libraries; 16-KiB ZIP alignment")
+        print(
+            f"verified APK: {report['apk']}; engine={args.engine}; flavor={report['flavor']}; "
+            f"allFilesAccess={report['hasAllFilesAccessPermission']}; "
+            f"{len(report['artifacts'])} verified native libraries; 16-KiB ZIP alignment"
+        )
         print(f"SHA-256: {report['apkSha256']}")
         return 0
     except (OSError, ValueError, KeyError, IndexError, struct.error, zipfile.BadZipFile) as error:
