@@ -17,11 +17,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
+import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.core.media.MediaStoreAccessState
 import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.model.PlaybackDiagnostics
 import io.github.joyelliot.zivplayer.core.model.PlayerPreferences
 import io.github.joyelliot.zivplayer.data.media.MediaPreviewLoader
+import io.github.joyelliot.zivplayer.data.media.MediaPreviewRequest
 import io.github.joyelliot.zivplayer.designsystem.ZivHomeScaffold
 import io.github.joyelliot.zivplayer.designsystem.ZivNavigationBar
 import io.github.joyelliot.zivplayer.designsystem.ZivNavigationItem
@@ -32,6 +34,7 @@ import io.github.joyelliot.zivplayer.designsystem.ZivPlaybackIcon
 import io.github.joyelliot.zivplayer.feature.library.LibraryMediaKind
 import io.github.joyelliot.zivplayer.feature.library.LibraryScreen
 import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
+import io.github.joyelliot.zivplayer.feature.library.LibraryWatchProgress
 import io.github.joyelliot.zivplayer.feature.player.MiniPlayer
 import io.github.joyelliot.zivplayer.feature.player.PlaybackQueueScreen
 import io.github.joyelliot.zivplayer.feature.player.PlayerUiState
@@ -101,6 +104,8 @@ internal fun HomeNavigationHost(
     supportsAllFilesAccess: Boolean = false,
     allFilesAccessGranted: Boolean = false,
     onOpenAllFilesAccessSettings: (() -> Unit)? = null,
+    onShareMedia: ((List<LibraryMedia>) -> Unit)? = null,
+    onDeleteMedia: ((List<LibraryMedia>) -> Unit)? = null,
 ) {
     val frozenDock = coverOpening?.dock
     val dockState = frozenDock?.state ?: playerState
@@ -181,6 +186,51 @@ internal fun HomeNavigationHost(
                                     val shown = frozenDock?.library ?: HomeLibraryContent(library, selectionNotice)
                                     val tabAccess = if (library == null) MediaStoreAccessState.FULL
                                     else if (isAudioTab) library.audioAccess.value else library.videoAccess.value
+                                    val activeHistory = frozenDock?.history ?: recentMedia
+                                    val watchProgressByUri = remember(activeHistory) {
+                                        buildMap {
+                                            activeHistory.forEach { entry ->
+                                                val uri = entry.sourceUri ?: return@forEach
+                                                val pos = entry.positionMs ?: 0L
+                                                if (pos > 0L || entry.completed) {
+                                                    putIfAbsent(
+                                                        uri,
+                                                        LibraryWatchProgress(
+                                                            mediaId = entry.mediaId,
+                                                            sourceUri = uri,
+                                                            title = entry.title,
+                                                            mimeType = entry.mimeType,
+                                                            positionMs = pos,
+                                                            durationMs = entry.durationMs,
+                                                            completed = entry.completed,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    val continueWatchingVideos = remember(activeHistory, isAudioTab) {
+                                        if (isAudioTab) {
+                                            emptyList()
+                                        } else {
+                                            activeHistory.mapNotNull { entry ->
+                                                val uri = entry.sourceUri ?: return@mapNotNull null
+                                                val pos = entry.positionMs ?: return@mapNotNull null
+                                                if (pos <= 0L || entry.completed || MediaFileClassifier.isAudio(entry.title, entry.mimeType)) {
+                                                    return@mapNotNull null
+                                                }
+                                                LibraryWatchProgress(
+                                                    mediaId = entry.mediaId,
+                                                    sourceUri = uri,
+                                                    title = entry.title,
+                                                    mimeType = entry.mimeType,
+                                                    positionMs = pos,
+                                                    durationMs = entry.durationMs,
+                                                    completed = false,
+                                                )
+                                            }.take(10)
+                                        }
+                                    }
                                     LibraryScreen(
                                         folders = shown.folders,
                                         media = shown.media,
@@ -212,10 +262,37 @@ internal fun HomeNavigationHost(
                                                 active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                             )
                                         },
+                                        mediaThumbnail = { item, mod ->
+                                            MediaPreview(
+                                                item.previewRequest(),
+                                                item.previewRowKey,
+                                                modifier = mod,
+                                                origins = previewOrigins.takeIf { page == homePages.selectedPage },
+                                                active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
+                                                fill = true,
+                                            )
+                                        },
                                         active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
                                         mediaAccess = tabAccess,
                                         onRequestMediaAccess = onRequestMediaAccess?.let { req -> { req(isAudioTab) } },
                                         onRefreshSystemLibrary = library?.let { vm -> { vm.refreshSystemLibrary() } },
+                                        watchProgress = watchProgressByUri,
+                                        continueWatching = continueWatchingVideos,
+                                        recentPreview = { recent, mod ->
+                                            MediaPreview(
+                                                MediaPreviewRequest(recent.sourceUri, false),
+                                                recent.mediaId,
+                                                modifier = mod,
+                                                origins = null,
+                                                active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
+                                                fill = true,
+                                            )
+                                        },
+                                        onOpenRecent = { id -> onOpenRecentFromQueue(pageDestination, id) },
+                                        onBatchFavorite = library?.let { vm -> { items, favorite -> vm.setFavorites(items, favorite) } },
+                                        onBatchHidden = library?.let { vm -> { items, hidden -> vm.setHiddenBatch(items, hidden) } },
+                                        onShareMedia = onShareMedia,
+                                        onDeleteMedia = onDeleteMedia,
                                     )
                                 }
 

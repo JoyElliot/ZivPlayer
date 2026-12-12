@@ -130,6 +130,8 @@ fun ZivPlayerApp(
     supportsAllFilesAccess: Boolean = false,
     allFilesAccessGranted: Boolean = false,
     onOpenAllFilesAccessSettings: (() -> Unit)? = null,
+    onShareMedia: ((List<LibraryMedia>) -> Unit)? = null,
+    onDeleteMedia: ((List<LibraryMedia>) -> Unit)? = null,
 ) {
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val openingOrientation = rememberSaveable(saver = PlayerOpeningOrientation.Saver) { PlayerOpeningOrientation() }
@@ -581,6 +583,8 @@ fun ZivPlayerApp(
                         supportsAllFilesAccess = supportsAllFilesAccess,
                         allFilesAccessGranted = allFilesAccessGranted,
                         onOpenAllFilesAccessSettings = onOpenAllFilesAccessSettings,
+                        onShareMedia = onShareMedia,
+                        onDeleteMedia = onDeleteMedia,
                     )
 
                     Box(

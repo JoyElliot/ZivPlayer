@@ -23,4 +23,8 @@
     <string name="video_fit_crop">裁切铺满</string>
     <string name="video_fit_stretch">拉伸铺满</string>
     <string name="media_queue_too_large">播放列表最多支持 500 个文件，请使用筛选或搜索缩小范围。</string>
+    <string name="media_share_title">分享媒体</string>
+    <string name="media_share_failed">无法分享所选媒体。</string>
+    <string name="media_deleted">已删除所选文件。</string>
+    <string name="media_delete_failed">无法删除所选文件。</string>
 </resources>

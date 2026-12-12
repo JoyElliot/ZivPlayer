@@ -52,8 +52,14 @@ internal fun rememberMediaPreview(request: MediaPreviewRequest?, active: Boolean
 }
 
 @Composable
-internal fun MediaPreview(request: MediaPreviewRequest?, rowKey: String, modifier: Modifier = Modifier, origins: HomePreviewOrigins? = null,
-    active: Boolean = true) {
+internal fun MediaPreview(
+    request: MediaPreviewRequest?,
+    rowKey: String,
+    modifier: Modifier = Modifier,
+    origins: HomePreviewOrigins? = null,
+    active: Boolean = true,
+    fill: Boolean = false,
+) {
     val bitmap = rememberMediaPreview(request, active)
     val root by rememberUpdatedState(LocalPlayerCanvasCoordinates.current)
     val row by rememberUpdatedState(LocalZivLibraryRowAnchor.current)
@@ -77,8 +83,12 @@ internal fun MediaPreview(request: MediaPreviewRequest?, rowKey: String, modifie
         if (request != null) origins?.register(rowKey, snapshot)
         onDispose { if (request != null) origins?.remove(rowKey, snapshot) }
     }
-    PreviewImage(bitmap, request?.audio == true,
-        modifier.size(48.dp).onGloballyPositioned { slot.coordinates = it })
+    val sizedModifier = if (fill) modifier else modifier.size(48.dp)
+    PreviewImage(
+        bitmap,
+        request?.audio == true,
+        sizedModifier.onGloballyPositioned { slot.coordinates = it },
+    )
 }
 
 private class PreviewCoordinates { var coordinates: LayoutCoordinates? = null }

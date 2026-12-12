@@ -23,4 +23,8 @@
     <string name="video_fit_crop">Fill and crop</string>
     <string name="video_fit_stretch">Stretch</string>
     <string name="media_queue_too_large">A playlist supports up to 500 files. Filter or search to narrow the selection.</string>
+    <string name="media_share_title">Share media</string>
+    <string name="media_share_failed">Could not share the selected media.</string>
+    <string name="media_deleted">Selected files deleted.</string>
+    <string name="media_delete_failed">Could not delete the selected files.</string>
 </resources>

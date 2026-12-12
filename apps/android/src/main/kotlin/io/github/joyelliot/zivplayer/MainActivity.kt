@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,6 +17,8 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.net.Uri
+import android.provider.MediaStore
 import android.util.Rational
 import android.view.WindowManager
 import android.widget.Toast
@@ -23,12 +26,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import io.github.joyelliot.zivplayer.core.media.LibraryMedia
+import io.github.joyelliot.zivplayer.core.media.MediaFileClassifier
 import io.github.joyelliot.zivplayer.data.media.toDiagnosticJson
 import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
+import io.github.joyelliot.zivplayer.feature.library.isSystemMediaDeletable
 import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -104,6 +111,12 @@ class MainActivity : ComponentActivity() {
     private var allFilesAccessGranted by mutableStateOf(false)
     private var pendingMediaPermissionAudio = false
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val deleteMediaRequest = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            library.refreshSystemLibrary()
+            Toast.makeText(this, R.string.media_deleted, Toast.LENGTH_SHORT).show()
+        }
+    }
     private val requestMediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         allFilesAccessGranted = StorageAccessCapability.hasAllFilesAccess()
         library.refreshSystemLibrary()
@@ -284,6 +297,8 @@ class MainActivity : ComponentActivity() {
                 supportsAllFilesAccess = StorageAccessCapability.supportsAllFilesAccess,
                 allFilesAccessGranted = allFilesAccessGranted,
                 onOpenAllFilesAccessSettings = if (StorageAccessCapability.supportsAllFilesAccess) ::openAllFilesAccessSettings else null,
+                onShareMedia = ::shareMediaItems,
+                onDeleteMedia = ::deleteMediaItems,
                 controller = playbackController.controller.value,
                 playerState = playbackController.playerState.value,
                 pendingPlayback = mediaSelection.pendingPlayback.value,
@@ -623,6 +638,52 @@ class MainActivity : ComponentActivity() {
             arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
         }
         requestMediaPermissions.launch(permissions)
+    }
+
+    private fun shareMediaItems(items: List<LibraryMedia>) {
+        if (items.isEmpty()) return
+        val uris = ArrayList<Uri>(items.size)
+        items.forEach { uris += it.sourceUri.value.toUri() }
+        val allAudio = items.all { MediaFileClassifier.isAudio(it.title, it.mimeType) }
+        val allVideo = items.none { MediaFileClassifier.isAudio(it.title, it.mimeType) }
+        val mime = when {
+            allAudio -> "audio/*"
+            allVideo -> "video/*"
+            else -> "*/*"
+        }
+        val shareIntent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = items.first().mimeType ?: mime
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                clipData = ClipData.newRawUri(items.first().title, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mime
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                clipData = ClipData.newRawUri(items.first().title, uris.first()).apply {
+                    for (index in 1 until uris.size) addItem(ClipData.Item(uris[index]))
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        runCatching {
+            startActivity(Intent.createChooser(shareIntent, getString(R.string.media_share_title)))
+        }.onFailure {
+            Toast.makeText(this, R.string.media_share_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteMediaItems(items: List<LibraryMedia>) {
+        val uris = items.filter(::isSystemMediaDeletable).map { it.sourceUri.value.toUri() }
+        if (uris.isEmpty()) return
+        runCatching {
+            val pending = MediaStore.createDeleteRequest(contentResolver, uris)
+            deleteMediaRequest.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+        }.onFailure {
+            Toast.makeText(this, R.string.media_delete_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openAllFilesAccessSettings() {

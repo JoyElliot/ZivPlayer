@@ -163,8 +163,12 @@ class DefaultAppContainer(
             override fun refreshSystemLibrary() = mediaStoreLibrary.refresh()
             override suspend fun setSystemFavorite(sourceUri: DurableMediaUri, favorite: Boolean) =
                 mediaStoreLibrary.setFavorite(sourceUri, favorite)
+            override suspend fun setSystemFavorites(sourceUris: Collection<DurableMediaUri>, favorite: Boolean) =
+                mediaStoreLibrary.setFavorites(sourceUris, favorite)
             override suspend fun setSystemHidden(sourceUri: DurableMediaUri, hidden: Boolean) =
                 mediaStoreLibrary.setHidden(sourceUri, hidden)
+            override suspend fun setSystemHiddenBatch(sourceUris: Collection<DurableMediaUri>, hidden: Boolean) =
+                mediaStoreLibrary.setHiddenBatch(sourceUris, hidden)
         }
     }
 

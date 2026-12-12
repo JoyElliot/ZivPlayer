@@ -259,8 +259,10 @@ internal fun PlayerStageHost(
             }
         }
         if (opening != null && audio) {
+            AudioAmbientBackdrop(opening.origin.bitmap, progress)
             PlayerArtworkStage(opening.origin.bitmap, true, frame, progress, "home_cover_opening")
         } else if (homeVideoRequest == null && playerState.isAudioOnly && expanded && !pictureInPicture) {
+            AudioAmbientBackdrop(audioArtwork, progress)
             PlayerArtworkStage(audioArtwork, true, frame, progress, "player_audio_artwork")
         } else if (!videoReady && playerState.hasVideo && miniFrame != null && !expanded && !settingsPages.canPop) {
             PlayerArtworkStage(selectedOpening?.origin?.bitmap ?: waitingArtwork, false, frame, progress, "video_waiting_artwork")
