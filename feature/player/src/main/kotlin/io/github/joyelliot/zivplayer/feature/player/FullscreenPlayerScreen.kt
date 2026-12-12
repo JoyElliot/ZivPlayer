@@ -16,19 +16,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.joyelliot.zivplayer.designsystem.*
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -490,9 +496,12 @@ fun FullscreenPlayerScreen(
                 if (levelPreview != null) lastLevel = levelPreview
                 AnimatedVisibility(
                     visible = levelPreview != null,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Top))
+                        .padding(top = PlayerTopHudTopPadding),
                     enter = fadeIn(tween(120)) + scaleIn(ZivMotion.QuickSpring, initialScale = 0.90f),
-                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.94f),
+                    exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.94f),
                 ) {
                     lastLevel?.let { (isBrightness, rawLevel) ->
                         val clamped = rawLevel.coerceIn(0f, 1f)
@@ -510,23 +519,23 @@ fun FullscreenPlayerScreen(
                             Modifier
                                 .semantics { contentDescription = hudDescription }
                                 .clip(ZivShapes.Capsule)
-                                .background(Color(0xD8121620))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), ZivShapes.Capsule)
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                                .background(PlayerTopHudBackground)
+                                .border(0.75.dp, PlayerTopHudBorder, ZivShapes.Capsule)
+                                .padding(horizontal = 15.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             ZivPlaybackGlyph(
                                 if (isBrightness) ZivPlaybackIcon.BRIGHTNESS else ZivPlaybackIcon.VOLUME,
-                                Modifier.size(20.dp),
+                                Modifier.size(18.dp),
                                 color = if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF),
                             )
                             Box(
                                 Modifier
-                                    .width(116.dp)
-                                    .height(6.dp)
+                                    .width(108.dp)
+                                    .height(5.dp)
                                     .clip(ZivShapes.Capsule)
-                                    .background(Color.White.copy(alpha = 0.20f)),
+                                    .background(Color.White.copy(alpha = 0.24f)),
                             ) {
                                 Box(
                                     Modifier
@@ -536,12 +545,22 @@ fun FullscreenPlayerScreen(
                                         .background(if (isBrightness) Color(0xFFFFD166) else Color(0xFF52B9FF)),
                                 )
                             }
-                            ZivPlaybackText(
-                                "$percent%",
-                                Modifier.widthIn(min = 38.dp),
-                                compact = true,
+                            BasicText(
+                                text = "$percent%",
+                                modifier = Modifier.widthIn(min = 34.dp),
                                 maxLines = 1,
-                                textAlign = TextAlign.End,
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                    textAlign = TextAlign.End,
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.35f),
+                                        offset = Offset(0f, 1f),
+                                        blurRadius = 3f,
+                                    ),
+                                ),
                             )
                         }
                     }
@@ -586,7 +605,8 @@ fun FullscreenPlayerScreen(
                         locked = checkNotNull(speedPreview).locked,
                         holding = true,
                     )
-                    lockedSpeedRate != null && (lockedSpeedPillVisible || controlsShowing) && menuPage == null && !queueVisible ->
+                    levelPreview == null && lockedSpeedRate != null &&
+                        (lockedSpeedPillVisible || controlsShowing) && menuPage == null && !queueVisible ->
                         SpeedIndicatorDisplay(
                             rate = checkNotNull(lockedSpeedRate),
                             locked = true,

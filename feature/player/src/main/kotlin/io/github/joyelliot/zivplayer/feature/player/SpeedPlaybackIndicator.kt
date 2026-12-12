@@ -80,6 +80,10 @@ import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
 
+internal val PlayerTopHudBackground = Color(0x661C222D)
+internal val PlayerTopHudBorder = Color.White.copy(alpha = 0.16f)
+internal val PlayerTopHudTopPadding = 20.dp
+
 internal data class SpeedIndicatorDisplay(
     val rate: Float,
     val locked: Boolean,
@@ -103,11 +107,11 @@ internal fun PlayerSpeedOverlay(
 ) {
     var retained by remember { mutableStateOf<SpeedIndicatorDisplay?>(null) }
     if (display != null) retained = display
-    val topOffset = remember { Animatable(20.dp, Dp.VectorConverter) }
+    val topOffset = remember { Animatable(PlayerTopHudTopPadding, Dp.VectorConverter) }
     var wasVisible by remember { mutableStateOf(false) }
     LaunchedEffect(display != null, display?.holding, avoidTopBar) {
         if (display != null) {
-            val target = if (avoidTopBar && !display.holding) 66.dp else 20.dp
+            val target = if (avoidTopBar && !display.holding) 66.dp else PlayerTopHudTopPadding
             if (!wasVisible) {
                 topOffset.snapTo(target)
                 wasVisible = true
@@ -189,10 +193,10 @@ internal fun PlayerSpeedOverlay(
                         }
                     }
                     .clip(ZivShapes.Capsule)
-                    .background(Color(0x661C222D))
+                    .background(PlayerTopHudBackground)
                     .border(
                         width = 0.75.dp,
-                        color = Color.White.copy(alpha = if (shown.locked) 0.26f else 0.16f),
+                        color = if (shown.locked) Color.White.copy(alpha = 0.26f) else PlayerTopHudBorder,
                         shape = ZivShapes.Capsule,
                     )
                     .then(interactionModifier)
