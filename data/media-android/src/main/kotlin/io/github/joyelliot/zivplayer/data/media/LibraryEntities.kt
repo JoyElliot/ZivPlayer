@@ -45,7 +45,22 @@ internal data class LibraryMediaEntity(
     @ColumnInfo(name = "modified_epoch_ms") val modifiedEpochMs: Long?,
     val favorite: Boolean,
     val hidden: Boolean,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    @ColumnInfo(name = "video_width") val videoWidth: Int? = null,
+    @ColumnInfo(name = "video_height") val videoHeight: Int? = null,
 ) {
-    fun model() = LibraryMedia(folderId, DurableMediaUri(sourceUri), title, mimeType, relativePath,
-        sizeBytes, modifiedEpochMs, favorite, hidden)
+    fun model() = LibraryMedia(
+        folderId,
+        DurableMediaUri(sourceUri),
+        title,
+        mimeType,
+        relativePath,
+        sizeBytes,
+        modifiedEpochMs,
+        favorite,
+        hidden,
+        durationMs,
+        videoWidth,
+        videoHeight,
+    )
 }

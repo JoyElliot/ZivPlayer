@@ -59,8 +59,20 @@ class RoomMediaLibraryRepository internal constructor(private val database: ZivM
         } else {
             val incoming = entries.distinctBy { it.sourceUri }.map { item ->
                 val previous = old[item.sourceUri.value]
-                LibraryMediaEntity(id, item.sourceUri.value, item.title, item.mimeType, item.relativePath,
-                    item.sizeBytes, item.modifiedEpochMs, previous?.favorite ?: false, previous?.hidden ?: false)
+                LibraryMediaEntity(
+                    id,
+                    item.sourceUri.value,
+                    item.title,
+                    item.mimeType,
+                    item.relativePath,
+                    item.sizeBytes,
+                    item.modifiedEpochMs,
+                    previous?.favorite ?: false,
+                    previous?.hidden ?: false,
+                    item.durationMs ?: previous?.durationMs,
+                    item.videoWidth ?: previous?.videoWidth,
+                    item.videoHeight ?: previous?.videoHeight,
+                )
             }
             // An interrupted/partial scan must not erase files in directories which were never visited.
             if (complete) dao.clearMedia(id)

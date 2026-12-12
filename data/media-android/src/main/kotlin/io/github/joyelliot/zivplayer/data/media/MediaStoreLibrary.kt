@@ -100,16 +100,26 @@ class MediaStoreLibrary(
         refreshRequests.tryEmit(0L)
     }
 
-    suspend fun setFavorite(sourceUri: DurableMediaUri, favorite: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setFavorite(sourceUri: DurableMediaUri, favorite: Boolean) =
+        setFavorites(listOf(sourceUri), favorite)
+
+    suspend fun setFavorites(sourceUris: Collection<DurableMediaUri>, favorite: Boolean) = withContext(Dispatchers.IO) {
+        if (sourceUris.isEmpty()) return@withContext
+        val keys = sourceUris.mapTo(HashSet(sourceUris.size)) { it.value }
         updateFlags { current ->
-            val next = if (favorite) current.favorites + sourceUri.value else current.favorites - sourceUri.value
+            val next = if (favorite) current.favorites + keys else current.favorites - keys
             current.copy(favorites = next)
         }
     }
 
-    suspend fun setHidden(sourceUri: DurableMediaUri, hidden: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setHidden(sourceUri: DurableMediaUri, hidden: Boolean) =
+        setHiddenBatch(listOf(sourceUri), hidden)
+
+    suspend fun setHiddenBatch(sourceUris: Collection<DurableMediaUri>, hidden: Boolean) = withContext(Dispatchers.IO) {
+        if (sourceUris.isEmpty()) return@withContext
+        val keys = sourceUris.mapTo(HashSet(sourceUris.size)) { it.value }
         updateFlags { current ->
-            val next = if (hidden) current.hidden + sourceUri.value else current.hidden - sourceUri.value
+            val next = if (hidden) current.hidden + keys else current.hidden - keys
             current.copy(hidden = next)
         }
     }
@@ -165,25 +175,56 @@ class MediaStoreLibrary(
 
     private fun queryCollection(collectionUri: Uri, target: MutableList<LibraryMedia>) {
         val hasModernColumns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val isVideoCollection = collectionUri == MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val projection = if (hasModernColumns) {
-            arrayOf(
-                MediaStore.MediaColumns._ID,
-                MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.MIME_TYPE,
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                MediaStore.MediaColumns.SIZE,
-                MediaStore.MediaColumns.DATE_MODIFIED,
-            )
+            if (isVideoCollection) {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                    MediaStore.MediaColumns.DURATION,
+                    MediaStore.MediaColumns.WIDTH,
+                    MediaStore.MediaColumns.HEIGHT,
+                )
+            } else {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                    MediaStore.MediaColumns.DURATION,
+                )
+            }
         } else {
             @Suppress("DEPRECATION")
-            arrayOf(
-                MediaStore.MediaColumns._ID,
-                MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.MIME_TYPE,
-                MediaStore.MediaColumns.DATA,
-                MediaStore.MediaColumns.SIZE,
-                MediaStore.MediaColumns.DATE_MODIFIED,
-            )
+            if (isVideoCollection) {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                    MediaStore.Video.VideoColumns.DURATION,
+                    MediaStore.MediaColumns.WIDTH,
+                    MediaStore.MediaColumns.HEIGHT,
+                )
+            } else {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                    MediaStore.Audio.AudioColumns.DURATION,
+                )
+            }
         }
         val selection = if (hasModernColumns) {
             "${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
@@ -205,6 +246,13 @@ class MediaStoreLibrary(
                 }
                 val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
                 val modifiedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                val durationCol = if (hasModernColumns) {
+                    cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+                } else {
+                    cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
+                }
+                val widthCol = if (isVideoCollection) cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH) else -1
+                val heightCol = if (isVideoCollection) cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT) else -1
                 if (idCol < 0) return
 
                 val untitled = appContext.getString(R.string.data_untitled_media)
@@ -228,6 +276,21 @@ class MediaStoreLibrary(
                     } else {
                         null
                     }
+                    val durationMs = if (durationCol >= 0 && !cursor.isNull(durationCol)) {
+                        cursor.getLong(durationCol).takeIf { it > 0L }
+                    } else {
+                        null
+                    }
+                    val width = if (widthCol >= 0 && !cursor.isNull(widthCol)) {
+                        cursor.getInt(widthCol).takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                    val height = if (heightCol >= 0 && !cursor.isNull(heightCol)) {
+                        cursor.getInt(heightCol).takeIf { it > 0 }
+                    } else {
+                        null
+                    }
                     val contentUri = ContentUris.withAppendedId(collectionUri, id).toString()
                     target += LibraryMedia(
                         folderId = MEDIASTORE_FOLDER_ID,
@@ -237,6 +300,9 @@ class MediaStoreLibrary(
                         relativePath = relativePath,
                         sizeBytes = size,
                         modifiedEpochMs = modifiedMs,
+                        durationMs = durationMs,
+                        videoWidth = width,
+                        videoHeight = height,
                     )
                 }
             }

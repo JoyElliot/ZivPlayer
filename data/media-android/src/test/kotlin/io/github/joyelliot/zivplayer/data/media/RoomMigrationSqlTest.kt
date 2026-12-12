@@ -21,13 +21,15 @@ class RoomMigrationSqlTest {
         } as SupportSQLiteDatabase
 
     @Test
-    fun migrationsFormContiguousVersionChainFromV1ToV4() {
+    fun migrationsFormContiguousVersionChainFromV1ToV5() {
         assertEquals(1, MIGRATION_1_2.startVersion)
         assertEquals(2, MIGRATION_1_2.endVersion)
         assertEquals(2, MIGRATION_2_3.startVersion)
         assertEquals(3, MIGRATION_2_3.endVersion)
         assertEquals(3, MIGRATION_3_4.startVersion)
         assertEquals(4, MIGRATION_3_4.endVersion)
+        assertEquals(4, MIGRATION_4_5.startVersion)
+        assertEquals(5, MIGRATION_4_5.endVersion)
     }
 
     @Test
@@ -48,6 +50,21 @@ class RoomMigrationSqlTest {
                 it.contains("index_media_external_subtitles_resource_id") &&
                     it.contains("ON media_external_subtitles(resource_id)")
             },
+        )
+    }
+
+    @Test
+    fun migration4To5AddsNullableMediaMetadataColumns() {
+        val statements = mutableListOf<String>()
+        MIGRATION_4_5.migrate(recordingDatabase(statements))
+
+        assertEquals(
+            listOf(
+                "ALTER TABLE library_media ADD COLUMN duration_ms INTEGER",
+                "ALTER TABLE library_media ADD COLUMN video_width INTEGER",
+                "ALTER TABLE library_media ADD COLUMN video_height INTEGER",
+            ),
+            statements,
         )
     }
 }

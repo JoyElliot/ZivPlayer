@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [RecentMediaEntity::class, LibraryFolderEntity::class, LibraryMediaEntity::class,
         TrackChoiceEntity::class, ExternalSubtitleEntity::class, PlaybackResourceEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 internal abstract class ZivMediaDatabase : RoomDatabase() {

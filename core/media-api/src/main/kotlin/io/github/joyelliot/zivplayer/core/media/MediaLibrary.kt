@@ -35,6 +35,9 @@ data class LibraryMedia(
     val modifiedEpochMs: Long?,
     val favorite: Boolean = false,
     val hidden: Boolean = false,
+    val durationMs: Long? = null,
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
 )
 
 interface MediaLibraryRepository {
