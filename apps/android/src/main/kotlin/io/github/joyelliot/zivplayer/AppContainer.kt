@@ -35,6 +35,7 @@ import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
 import io.github.joyelliot.zivplayer.feature.settings.AndroidSettingsMessages
 import io.github.joyelliot.zivplayer.feature.settings.PlaybackResourceGateway
 import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
+import io.github.joyelliot.zivplayer.platform.playback.DiscoveredFont
 import io.github.joyelliot.zivplayer.platform.playback.DiscoveredSubtitle
 import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackResourceLocations
@@ -74,6 +75,7 @@ interface AppContainer {
         mediaTitle: String?,
         preferredLanguage: TrackLanguage,
     ): List<DiscoveredSubtitle>
+    suspend fun discoverSiblingFonts(mediaUri: Uri): List<DiscoveredFont>
 }
 
 interface AppContainerProvider {
@@ -265,4 +267,8 @@ class DefaultAppContainer(
     ): List<DiscoveredSubtitle> = sidecarSubtitleResolver
         .discover(mediaUri, mediaTitle, preferredLanguage)
         .map { DiscoveredSubtitle(it.uri, it.displayName) }
+
+    override suspend fun discoverSiblingFonts(mediaUri: Uri): List<DiscoveredFont> =
+        sidecarSubtitleResolver.discoverSiblingFonts(mediaUri)
+            .map { DiscoveredFont(it.uri, it.fileName) }
 }

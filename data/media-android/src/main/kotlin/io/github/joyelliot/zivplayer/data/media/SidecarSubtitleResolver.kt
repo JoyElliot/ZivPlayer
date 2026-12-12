@@ -17,6 +17,20 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
+data class SiblingFontCandidate(
+    val uri: String,
+    val fileName: String,
+    val sizeBytes: Long? = null,
+)
+
+internal fun isSupportedFontFileName(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in setOf("ttf", "otf", "ttc", "woff", "woff2")
+}
+
+internal fun isFontsDirectoryName(name: String): Boolean =
+    name.trim().lowercase() in setOf("fonts", "font")
+
 /**
  * Discovers matching sibling subtitle files for a playing media item:
  * - SAF tree URIs: scans the parent folder inside the granted SAF tree (works in both full & store builds).
@@ -56,6 +70,114 @@ class SidecarSubtitleResolver(
                 emptyList()
             }
         }.orEmpty()
+    }
+
+    suspend fun discoverSiblingFonts(mediaUri: Uri): List<SiblingFontCandidate> = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
+            try {
+                when (mediaUri.scheme) {
+                    ContentResolver.SCHEME_FILE -> {
+                        val parent = mediaUri.path?.let(::File)?.parentFile
+                        scanLocalFonts(parent)
+                    }
+                    ContentResolver.SCHEME_CONTENT -> when {
+                        mediaUri.authority == MediaStore.AUTHORITY -> discoverFontsFromMediaStore(mediaUri)
+                        DocumentsContract.isTreeUri(mediaUri) -> discoverFontsFromSafTree(mediaUri)
+                        else -> emptyList()
+                    }
+                    else -> emptyList()
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }.orEmpty()
+    }
+
+    private suspend fun discoverFontsFromMediaStore(mediaUri: Uri): List<SiblingFontCandidate> {
+        val info = queryMediaStoreLocation(mediaUri) ?: return emptyList()
+        if (hasAllFilesAccess() && !info.absolutePath.isNullOrBlank()) {
+            val local = scanLocalFonts(File(info.absolutePath).parentFile)
+            if (local.isNotEmpty()) return local
+        }
+        val relativeDir = info.relativeDirectory?.trim('/') ?: return emptyList()
+        val matchingTree = findCoveringPrimarySafTree(relativeDir) ?: return emptyList()
+        val targetDocId = if (relativeDir.isEmpty()) "primary:" else "primary:$relativeDir"
+        return querySafFonts(matchingTree, targetDocId)
+    }
+
+    private suspend fun discoverFontsFromSafTree(mediaUri: Uri): List<SiblingFontCandidate> {
+        val authority = mediaUri.authority ?: return emptyList()
+        val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(mediaUri) }.getOrNull() ?: return emptyList()
+        val docId = runCatching { DocumentsContract.getDocumentId(mediaUri) }.getOrNull() ?: return emptyList()
+        val parentDocId = deriveSafParentDocumentId(treeDocId, docId) ?: return emptyList()
+        val treeUri = DocumentsContract.buildTreeDocumentUri(authority, treeDocId)
+        return querySafFonts(treeUri, parentDocId)
+    }
+
+    private fun scanLocalFonts(parentDir: File?): List<SiblingFontCandidate> {
+        if (parentDir == null || !parentDir.isDirectory || !parentDir.canRead()) return emptyList()
+        val children = parentDir.listFiles() ?: return emptyList()
+        val collected = ArrayList<SiblingFontCandidate>()
+        fun addFrom(files: Array<File>) {
+            for (file in files) {
+                if (collected.size >= MAX_SIBLING_FONTS) break
+                if (file.isFile && isSupportedFontFileName(file.name) && file.length() in 1..MAX_SIBLING_FONT_BYTES) {
+                    collected += SiblingFontCandidate(Uri.fromFile(file).toString(), file.name, file.length())
+                }
+            }
+        }
+        children.filter { it.isDirectory && isFontsDirectoryName(it.name) && it.canRead() }.forEach { dir ->
+            dir.listFiles()?.let(::addFrom)
+        }
+        addFrom(children)
+        return collected.distinctBy { it.fileName.lowercase() }.sortedBy { it.fileName.lowercase() }
+    }
+
+    private suspend fun querySafFonts(treeUri: Uri, parentDocId: String): List<SiblingFontCandidate> {
+        val cancellation = CancellationSignal()
+        return providerQueries.run(onCancel = { cancellation.cancel() }) { isActive ->
+            val collected = ArrayList<SiblingFontCandidate>()
+            val fontDirs = ArrayList<String>()
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+            )
+            fun scanDir(docId: String, collectSubdirs: Boolean) {
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                resolver.query(childrenUri, projection, null, null, null, cancellation)?.use { cursor ->
+                    var scanned = 0
+                    while (cursor.moveToNext() && scanned < MAX_SAF_CHILDREN && collected.size < MAX_SIBLING_FONTS) {
+                        if (!isActive()) throw CancellationException("Font discovery cancelled")
+                        scanned++
+                        val childId = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: continue
+                        val mime = cursor.getString(2)
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (collectSubdirs && isFontsDirectoryName(name)) fontDirs += childId
+                            continue
+                        }
+                        if (!isSupportedFontFileName(name)) continue
+                        val size = if (cursor.isNull(3)) null else cursor.getLong(3)
+                        if (size != null && (size <= 0L || size > MAX_SIBLING_FONT_BYTES)) continue
+                        collected += SiblingFontCandidate(
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString(),
+                            fileName = name,
+                            sizeBytes = size,
+                        )
+                    }
+                }
+            }
+            scanDir(parentDocId, collectSubdirs = true)
+            for (fontDirId in fontDirs) {
+                if (collected.size >= MAX_SIBLING_FONTS) break
+                scanDir(fontDirId, collectSubdirs = false)
+            }
+            collected.distinctBy { it.fileName.lowercase() }.sortedBy { it.fileName.lowercase() }
+        }
     }
 
     private fun discoverFromFile(
@@ -233,6 +355,8 @@ class SidecarSubtitleResolver(
         const val TOTAL_TIMEOUT_MS = 1_500L
         const val MAX_DIR_SCAN_CANDIDATES = 256
         const val MAX_SAF_CHILDREN = 2_000
+        const val MAX_SIBLING_FONTS = 64
+        const val MAX_SIBLING_FONT_BYTES = 20L * 1024 * 1024
     }
 }
 

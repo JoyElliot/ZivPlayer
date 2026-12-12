@@ -14,6 +14,7 @@ import io.github.joyelliot.zivplayer.data.media.DiagnosticsExporter
 import io.github.joyelliot.zivplayer.data.media.DocumentTreeLibrary
 import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
 import io.github.joyelliot.zivplayer.data.media.MediaRepositories
+import io.github.joyelliot.zivplayer.platform.playback.DiscoveredFont
 import io.github.joyelliot.zivplayer.platform.playback.DiscoveredSubtitle
 import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackHistoryProvider
@@ -58,4 +59,7 @@ class ZivPlayerApplication : Application(), AppContainerProvider, PlaybackHistor
         mediaTitle: String?,
         preferredLanguage: TrackLanguage,
     ): List<DiscoveredSubtitle> = appContainer.discoverSidecarSubtitles(mediaUri, mediaTitle, preferredLanguage)
+
+    override suspend fun discoverSiblingFonts(mediaUri: Uri): List<DiscoveredFont> =
+        appContainer.discoverSiblingFonts(mediaUri)
 }

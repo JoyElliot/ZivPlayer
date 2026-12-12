@@ -207,6 +207,7 @@ internal class RuntimeSessionPlayer(
         private set
     private var pendingDefaultRate: QueueItemId? = null
     private var pendingTrackRestore: PendingTrackRestore? = null
+    private var currentSiblingFonts: List<Pair<String, String>> = emptyList()
     private var restoringTracks = false
     private var pendingImportedChoice: PendingImportedChoice? = null
     private var trackIntentGeneration = 0L
@@ -934,10 +935,24 @@ internal class RuntimeSessionPlayer(
             Log.w("ZivMedia3Player", "Sidecar subtitle discovery failed.", failure)
             emptyList()
         }
-        val autoSidecar = selectAutoSidecar(saved, discovered)
+        val discoveredFonts = try {
+            preferencesProvider?.discoverSiblingFonts(item.media.source.locator.toUri())
+                .orEmpty()
+                .map { it.uri to it.fileName }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w("ZivMedia3Player", "Sibling font discovery failed.", failure)
+            emptyList()
+        }
+        if (setMediaRequestFence.isCurrent(ticket) && currentSiblingFonts != discoveredFonts) {
+            currentSiblingFonts = discoveredFonts
+            applyPlaybackConfiguration()
+        }
+        val autoSidecars = selectAutoSidecars(saved, discovered)
         val hasSavedPreferences = saved.audio != null || saved.subtitle != null || saved.subtitlesDisabled || saved.externalSubtitles.isNotEmpty()
-        if (setMediaRequestFence.isCurrent(ticket) && (hasSavedPreferences || autoSidecar != null)) {
-            pendingTrackRestore = PendingTrackRestore(item.id, saved, autoSidecar, ticket, trackIntentGeneration)
+        if (setMediaRequestFence.isCurrent(ticket) && (hasSavedPreferences || autoSidecars.isNotEmpty())) {
+            pendingTrackRestore = PendingTrackRestore(item.id, saved, autoSidecars, ticket, trackIntentGeneration)
         }
         scheduleTrackRestore()
     }
@@ -1122,7 +1137,10 @@ internal class RuntimeSessionPlayer(
         val port = engine.configurationPort ?: return
         try {
             val paths = preferencesProvider?.resolvePlaybackResources(preferences.options) ?: PlaybackResourceLocations()
-            configurationMessage = port.configure(preferences.options, PlaybackResourcePaths(paths.fontsDirectory, paths.shaderFiles))
+            configurationMessage = port.configure(
+                preferences.options,
+                PlaybackResourcePaths(paths.fontsDirectory, paths.shaderFiles, currentSiblingFonts),
+            )
         } catch (failure: CancellationException) { throw failure
         } catch (failure: Exception) {
             configurationMessage = context.getString(R.string.playback_settings_apply_failed, failure.message.orEmpty())
@@ -1291,10 +1309,10 @@ internal class RuntimeSessionPlayer(
                         }
                         if (!pending.isCurrent()) return@persistChoice
                     }
-                    val sidecar = pending.autoSidecar
-                    if (sidecar != null && !pending.autoSidecarAdded && pending.isCurrent()) {
+                    while (pending.autoSidecarIndex < pending.autoSidecars.size && pending.isCurrent()) {
+                        val sidecar = pending.autoSidecars[pending.autoSidecarIndex]
                         operationGate.withLock {
-                            if (pending.isCurrent() && !pending.autoSidecarAdded) {
+                            if (pending.isCurrent() && pending.autoSidecarIndex < pending.autoSidecars.size) {
                                 val locator = sidecar.uri
                                 try {
                                     dispatchOrThrow(PlayerCommand.AddSubtitle(SubtitleSource(locator, sidecar.title)))
@@ -1305,7 +1323,7 @@ internal class RuntimeSessionPlayer(
                                 } catch (failure: Exception) {
                                     Log.w("ZivMedia3Player", "Auto sidecar subtitle could not be attached.", failure)
                                 } finally {
-                                    pending.autoSidecarAdded = true
+                                    pending.autoSidecarIndex++
                                 }
                             }
                         }
@@ -1372,14 +1390,15 @@ internal class RuntimeSessionPlayer(
     private class PendingTrackRestore(
         val itemId: QueueItemId,
         val saved: MediaPlaybackPreferences,
-        val autoSidecar: DiscoveredSubtitle?,
+        val autoSidecars: List<DiscoveredSubtitle>,
         val ticket: SetMediaRequestFence.Ticket,
         val intent: Long,
     ) {
         val completion = CompletableDeferred<Unit>()
         var externalIndex = 0
         var addedExternalCount = 0
-        var autoSidecarAdded = autoSidecar == null
+        var autoSidecarIndex = 0
+        val autoSidecarAdded: Boolean get() = autoSidecarIndex >= autoSidecars.size
         var audioRestored = saved.audio == null
         var subtitleRestored = saved.subtitle == null && !saved.subtitlesDisabled
         var missingTrackDetected = false
@@ -1756,4 +1775,28 @@ internal fun selectAutoSidecar(
     if (!savedSubtitle.external) return null
     if (saved.externalSubtitles.any { it.title == savedSubtitle.label }) return null
     return discovered.firstOrNull { it.title == savedSubtitle.label }
+}
+
+/**
+ * Returns sibling sidecar subtitles to mount so users can switch among all matching tracks.
+ * The primary auto-selected track (when applicable) is placed last so AddSubtitle selects it naturally.
+ */
+internal fun selectAutoSidecars(
+    saved: MediaPlaybackPreferences,
+    discovered: List<DiscoveredSubtitle>,
+    maxCount: Int = 6,
+): List<DiscoveredSubtitle> {
+    if (discovered.isEmpty() || maxCount <= 0) return emptyList()
+    val savedTitles = saved.externalSubtitles.mapTo(HashSet()) { it.title.lowercase() }
+    val available = discovered
+        .distinctBy { it.uri }
+        .filter { it.title.lowercase() !in savedTitles }
+        .take(maxCount)
+    if (available.isEmpty()) return emptyList()
+    val primary = selectAutoSidecar(saved, available)
+    return if (primary == null) {
+        if (saved.subtitlesDisabled || saved.subtitle != null) available else emptyList()
+    } else {
+        available.filterNot { it.uri == primary.uri } + primary
+    }
 }

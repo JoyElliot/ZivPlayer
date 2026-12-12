@@ -5,6 +5,7 @@
 package io.github.joyelliot.zivplayer.platform.exoplayer
 
 import android.content.Context
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Looper
 import android.view.Surface
@@ -76,6 +77,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         var ended = false
         var ticker: Job? = null
         var fonts: Job? = null
+        var loadedExtraFonts: List<Pair<String, String>> = emptyList()
+        var loudnessEnhancer: LoudnessEnhancer? = null
+        var loudnessSessionId: Int = C.AUDIO_SESSION_ID_UNSET
         @Volatile var assRetired = false
         var assHasTrack = false
         var assSelectionRevision = 0L
@@ -313,6 +317,9 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
                 override fun onPlayerError(error: PlaybackException) {
                     if (isCurrent(state)) fail(state, error)
                 }
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    if (isCurrent(state)) applyAudioBoost(state)
+                }
             })
             val media = MediaItem.Builder().setUri(request.item.media.source.locator)
                 .setMediaId("ziv:${request.generation.value}")
@@ -444,6 +451,42 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
             .setPreferredAudioLanguages(*options.preferredAudioLanguage.tag.takeIf { it.isNotEmpty() }?.let { arrayOf(it) }.orEmpty())
             .setPreferredTextLanguages(*options.preferredSubtitleLanguage.tag.takeIf { it.isNotEmpty() }?.let { arrayOf(it) }.orEmpty())
             .build()
+        applyAudioBoost(state)
+        if (state.assHasTrack && state.loadedExtraFonts != resourcePaths.extraFontUris) {
+            state.fonts?.cancel()
+            state.fonts = null
+            updateAssOutput(state)
+        }
+    }
+
+    private fun applyAudioBoost(state: Active) {
+        val gainMb = audioBoostGainMillibels(options.audioBoostPercent)
+        if (gainMb <= 0) {
+            releaseAudioBoost(state)
+            return
+        }
+        val sessionId = state.player.audioSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        if (state.loudnessSessionId != sessionId) {
+            releaseAudioBoost(state)
+        }
+        runCatching {
+            val enhancer = state.loudnessEnhancer ?: LoudnessEnhancer(sessionId).also {
+                state.loudnessEnhancer = it
+                state.loudnessSessionId = sessionId
+            }
+            enhancer.setTargetGain(gainMb)
+            enhancer.enabled = true
+        }.onFailure {
+            releaseAudioBoost(state)
+        }
+    }
+
+    private fun releaseAudioBoost(state: Active) {
+        runCatching { state.loudnessEnhancer?.enabled = false }
+        runCatching { state.loudnessEnhancer?.release() }
+        state.loudnessEnhancer = null
+        state.loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 
     private fun completeSeekIfReady(state: Active) {
@@ -474,6 +517,7 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         mutableCaptions.value = PlaybackCaptions()
         previous.ticker?.cancel()
         previous.fonts?.cancel()
+        releaseAudioBoost(previous)
         val hadAssOverlay = AssSubtitleOutput.clear(previous)
         AssClockSync.setVideoTimeCallback(previous.ass, null)
         val retireStartedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -508,28 +552,73 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
     private fun updateAssOutput(state: Active) {
         if (!state.ended && state.assHasTrack) {
             AssSubtitleOutput.state.value = AssSubtitleOutput.State(state, state.ass)
-            if (state.fonts == null) state.fonts = scope.launch(Dispatchers.IO) {
-                val files = resourcePaths.subtitleFontsDirectory?.let(::File)?.listFiles().orEmpty()
-                    .asSequence()
-                    .filter { it.isFile && it.extension.lowercase() in ASS_FONT_EXTENSIONS && it.length() in 1..MAX_ASS_SINGLE_FONT_BYTES }
-                    .sortedBy { it.name }
-                    .take(MAX_ASS_FONT_FILES)
-                    .toList()
-                var totalBytes = 0L
-                for (file in files) {
-                    ensureActive()
-                    val size = file.length()
-                    if (totalBytes + size > MAX_ASS_TOTAL_FONT_BYTES) break
-                    val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
-                    totalBytes += bytes.size
-                    synchronized(state.ass) {
-                        if (state.assRetired) return@launch
-                        state.ass.addFont(file.name, bytes)
+            val extraFonts = resourcePaths.extraFontUris
+            if (state.fonts == null) {
+                state.loadedExtraFonts = extraFonts
+                state.fonts = scope.launch(Dispatchers.IO) {
+                    val files = resourcePaths.subtitleFontsDirectory?.let(::File)?.listFiles().orEmpty()
+                        .asSequence()
+                        .filter { it.isFile && it.extension.lowercase() in ASS_FONT_EXTENSIONS && it.length() in 1..MAX_ASS_SINGLE_FONT_BYTES }
+                        .sortedBy { it.name }
+                        .take(MAX_ASS_FONT_FILES)
+                        .toList()
+                    var totalBytes = 0L
+                    var loadedCount = 0
+                    val loadedNames = HashSet<String>()
+                    for (file in files) {
+                        ensureActive()
+                        val size = file.length()
+                        if (totalBytes + size > MAX_ASS_TOTAL_FONT_BYTES) break
+                        val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                        totalBytes += bytes.size
+                        loadedCount++
+                        loadedNames += file.name.lowercase()
+                        synchronized(state.ass) {
+                            if (state.assRetired) return@launch
+                            state.ass.addFont(file.name, bytes)
+                        }
+                    }
+                    for ((uriString, fontName) in extraFonts) {
+                        ensureActive()
+                        if (loadedCount >= MAX_ASS_FONT_FILES) break
+                        val normalized = fontName.lowercase()
+                        if (normalized in loadedNames) continue
+                        val bytes = readBoundedFontBytes(uriString, MAX_ASS_SINGLE_FONT_BYTES) ?: continue
+                        if (totalBytes + bytes.size > MAX_ASS_TOTAL_FONT_BYTES) break
+                        totalBytes += bytes.size
+                        loadedCount++
+                        loadedNames += normalized
+                        synchronized(state.ass) {
+                            if (state.assRetired) return@launch
+                            state.ass.addFont(fontName, bytes)
+                        }
                     }
                 }
             }
         } else AssSubtitleOutput.clear(state)
     }
+
+    private fun readBoundedFontBytes(uriString: String, maxBytes: Long): ByteArray? = runCatching {
+        val uri = Uri.parse(uriString)
+        val input = when (uri.scheme) {
+            "file" -> uri.path?.let(::File)?.takeIf { it.isFile && it.length() in 1..maxBytes }?.inputStream()
+            "content" -> context.contentResolver.openInputStream(uri)
+            else -> null
+        } ?: return@runCatching null
+        input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return@runCatching null
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        }
+    }.getOrNull()
 
     private fun fail(state: Active, error: PlaybackException) {
         state.failed = true
@@ -563,3 +652,5 @@ class ExoPlayerBackend(context: Context, private val onVideoFrameRendered: (Surf
         const val MAX_ASS_TOTAL_FONT_BYTES = 128L * 1024 * 1024
     }
 }
+
+internal fun audioBoostGainMillibels(boostPercent: Int): Int = boostPercent.coerceIn(0, 200) * 9

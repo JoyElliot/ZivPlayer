@@ -56,4 +56,15 @@ class AutoSidecarSelectionTest {
         )
         assertNull(duplicated)
     }
+
+    @Test
+    fun selectAutoSidecarsMountsAllSiblingTracksWithPrimaryLast() {
+        val three = discovered + DiscoveredSubtitle("file:///ep01.ja.ass", "ep01.ja.ass")
+        val mounted = selectAutoSidecars(MediaPlaybackPreferences(), three)
+
+        assertEquals(listOf("ep01.en.srt", "ep01.ja.ass", "ep01.zh.ass"), mounted.map { it.title })
+
+        val whenDisabled = selectAutoSidecars(MediaPlaybackPreferences(subtitlesDisabled = true), three)
+        assertEquals(listOf("ep01.zh.ass", "ep01.en.srt", "ep01.ja.ass"), whenDisabled.map { it.title })
+    }
 }

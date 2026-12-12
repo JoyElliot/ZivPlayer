@@ -23,8 +23,10 @@ interface PlaybackHistoryProvider {
         mediaTitle: String?,
         preferredLanguage: TrackLanguage,
     ): List<DiscoveredSubtitle> = emptyList()
+    suspend fun discoverSiblingFonts(mediaUri: Uri): List<DiscoveredFont> = emptyList()
 }
 
 data class PlaybackResourceLocations(val fontsDirectory: String? = null, val shaderFiles: List<String> = emptyList())
 data class ManagedSubtitleResource(val id: PlaybackResourceId, val uri: Uri, val title: String)
 data class DiscoveredSubtitle(val uri: String, val title: String)
+data class DiscoveredFont(val uri: String, val fileName: String)

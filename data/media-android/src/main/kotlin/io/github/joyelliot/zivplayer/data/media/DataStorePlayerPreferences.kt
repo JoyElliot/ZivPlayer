@@ -70,6 +70,7 @@ internal object PlayerPreferencesCodec {
                 skipSilence = boolean("skip-silence", false),
                 preferredAudioLanguage = enum(p, "audio-language", TrackLanguage.MEDIA_DEFAULT),
                 preferredSubtitleLanguage = enum(p, "subtitle-language", TrackLanguage.MEDIA_DEFAULT),
+                audioBoostPercent = integer("audio-boost", 0, 0..200),
             ),
         )
     }
@@ -112,6 +113,7 @@ internal object PlayerPreferencesCodec {
             boolean("skip-silence", skipSilence)
             string("audio-language", preferredAudioLanguage.name)
             string("subtitle-language", preferredSubtitleLanguage.name)
+            integer("audio-boost", audioBoostPercent)
         }
     }
 }

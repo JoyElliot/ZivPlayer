@@ -45,6 +45,7 @@ data class PlaybackOptions(
     val skipSilence: Boolean = false,
     val preferredAudioLanguage: TrackLanguage = TrackLanguage.MEDIA_DEFAULT,
     val preferredSubtitleLanguage: TrackLanguage = TrackLanguage.MEDIA_DEFAULT,
+    val audioBoostPercent: Int = 0,
 ) {
     init {
         require(audioDelayMs in -10_000..10_000)
@@ -53,6 +54,7 @@ data class PlaybackOptions(
         require(subtitlePositionPercent in 0..100)
         require(subtitleBorderSize in 0..6)
         require(cacheSizeMiB in 16..512)
+        require(audioBoostPercent in 0..200)
         require(subtitleFontFamily == null ||
             (subtitleFontFamily.isNotBlank() && subtitleFontFamily.length <= 160 &&
                 subtitleFontFamily.none(Char::isISOControl)))

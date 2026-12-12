@@ -22,7 +22,11 @@ interface PlaybackSurfacePort {
 
 class PlaybackSurfaceLease internal constructor(internal val owner: Any, internal val token: Long)
 
-data class PlaybackResourcePaths(val subtitleFontsDirectory: String? = null, val shaderPaths: List<String> = emptyList())
+data class PlaybackResourcePaths(
+    val subtitleFontsDirectory: String? = null,
+    val shaderPaths: List<String> = emptyList(),
+    val extraFontUris: List<Pair<String, String>> = emptyList(),
+)
 
 interface PlaybackConfigurationPort {
     /** 返回不能应用的旧设置说明；不删除用户保存的偏好。 */

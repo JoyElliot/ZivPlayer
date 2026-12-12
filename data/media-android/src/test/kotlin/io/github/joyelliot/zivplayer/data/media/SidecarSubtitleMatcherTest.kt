@@ -72,4 +72,19 @@ class SidecarSubtitleMatcherTest {
         assertFalse(primaryTreeCoversDocument("primary:Movies", "primary:Movies2"))
         assertFalse(primaryTreeCoversDocument("1234-5678:Movies", "primary:Movies"))
     }
+
+    @Test
+    fun recognizesSupportedFontFileNamesAndSiblingFontDirectories() {
+        assertTrue(isSupportedFontFileName("NotoSansSC.ttf"))
+        assertTrue(isSupportedFontFileName("SourceHan.OTF"))
+        assertTrue(isSupportedFontFileName("MingLiU.ttc"))
+        assertTrue(isSupportedFontFileName("web.woff2"))
+        assertFalse(isSupportedFontFileName("readme.txt"))
+        assertFalse(isSupportedFontFileName("video.mkv"))
+
+        assertTrue(isFontsDirectoryName("fonts"))
+        assertTrue(isFontsDirectoryName("Fonts"))
+        assertTrue(isFontsDirectoryName("font"))
+        assertFalse(isFontsDirectoryName("subtitles"))
+    }
 }
