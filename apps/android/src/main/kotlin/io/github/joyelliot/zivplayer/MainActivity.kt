@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -100,7 +101,32 @@ class MainActivity : ComponentActivity() {
     private var windowFocused by mutableStateOf(false)
     private var diagnosticsPageVisible = false
     private var pendingDiagnosticJson: String? = null
+    private var allFilesAccessGranted by mutableStateOf(false)
+    private var pendingMediaPermissionAudio = false
     private val requestNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val requestMediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        allFilesAccessGranted = StorageAccessCapability.hasAllFilesAccess()
+        library.refreshSystemLibrary()
+        val anyGranted = results.values.any { it }
+        if (!anyGranted) {
+            val primary = if (pendingMediaPermissionAudio) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_MEDIA_VIDEO
+            val permanentlyDenied = !shouldShowRequestPermissionRationale(primary)
+            val prefs = getSharedPreferences(RUNTIME_PROMPT_PREFS, MODE_PRIVATE)
+            val key = if (pendingMediaPermissionAudio) KEY_AUDIO_PERM_PROMPTED else KEY_VIDEO_PERM_PROMPTED
+            val alreadyPrompted = prefs.getBoolean(key, false)
+            prefs.edit { putBoolean(key, true) }
+            if (permanentlyDenied && alreadyPrompted) {
+                runCatching {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            "package:$packageName".toUri(),
+                        ),
+                    )
+                }
+            }
+        }
+    }
     private val exportDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val json = pendingDiagnosticJson
         pendingDiagnosticJson = null
@@ -254,6 +280,10 @@ class MainActivity : ComponentActivity() {
                         exportDiagnostics.launch("zivplayer-diagnostics.json")
                     }
                 },
+                onRequestMediaAccess = ::requestMediaAccess,
+                supportsAllFilesAccess = StorageAccessCapability.supportsAllFilesAccess,
+                allFilesAccessGranted = allFilesAccessGranted,
+                onOpenAllFilesAccessSettings = if (StorageAccessCapability.supportsAllFilesAccess) ::openAllFilesAccessSettings else null,
                 controller = playbackController.controller.value,
                 playerState = playbackController.playerState.value,
                 pendingPlayback = mediaSelection.pendingPlayback.value,
@@ -524,6 +554,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        allFilesAccessGranted = StorageAccessCapability.hasAllFilesAccess()
+        library.refreshSystemLibrary()
         playbackController.setVolumeUiActive(true)
         started = true
         stoppedPlaybackCheck?.cancel()
@@ -581,6 +613,32 @@ class MainActivity : ComponentActivity() {
         externalOpenRevision++
     }
 
+    private fun requestMediaAccess(audio: Boolean) {
+        pendingMediaPermissionAudio = audio
+        val permissions = if (audio) {
+            arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        } else {
+            arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+        }
+        requestMediaPermissions.launch(permissions)
+    }
+
+    private fun openAllFilesAccessSettings() {
+        val intent = StorageAccessCapability.createAllFilesAccessIntent(this) ?: return
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:$packageName".toUri(),
+                    ),
+                )
+            }
+        }
+    }
+
     private fun maybeRequestNotificationPermission() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getSharedPreferences(RUNTIME_PROMPT_PREFS, MODE_PRIVATE)
@@ -600,6 +658,8 @@ class MainActivity : ComponentActivity() {
         const val PIP_NEXT_ACTION = "io.github.joyelliot.zivplayer.PIP_NEXT"
         const val RUNTIME_PROMPT_PREFS = "ziv_runtime_prompts"
         const val KEY_NOTIFICATIONS_PROMPTED = "notifications_prompted"
+        const val KEY_VIDEO_PERM_PROMPTED = "video_perm_prompted"
+        const val KEY_AUDIO_PERM_PROMPTED = "audio_perm_prompted"
     }
 }
 

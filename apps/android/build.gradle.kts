@@ -33,9 +33,53 @@ android {
         compose = true
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"full\"")
+            buildConfigField("boolean", "SUPPORTS_ALL_FILES_ACCESS", "true")
+        }
+        create("store") {
+            dimension = "distribution"
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"store\"")
+            buildConfigField("boolean", "SUPPORTS_ALL_FILES_ACCESS", "false")
+        }
+    }
+
+    // Optional CI/local release signing via environment variables; no keystore is ever committed.
+    val releaseKeystorePath = System.getenv("ZIVPLAYER_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePassword = System.getenv("ZIVPLAYER_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("ZIVPLAYER_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("ZIVPLAYER_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasReleaseSigning = releaseKeystorePath != null &&
+        releaseKeystorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     // Same install identity for local performance validation, with production-like optimization.
     // Debug signing does not replace the native provenance/compliance release gates.
     buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         create("preview") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")

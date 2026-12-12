@@ -7,9 +7,12 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.LibraryFolder
+import io.github.joyelliot.zivplayer.core.media.LibraryMedia
 import io.github.joyelliot.zivplayer.core.media.MediaLibraryRepository
 import io.github.joyelliot.zivplayer.core.media.MediaPlaybackPreferencesRepository
+import io.github.joyelliot.zivplayer.core.media.MediaStoreAccessState
 import io.github.joyelliot.zivplayer.core.media.PlaybackResource
 import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.media.PlayerPreferencesRepository
@@ -17,11 +20,14 @@ import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.PlaybackResourceId
 import io.github.joyelliot.zivplayer.core.model.PlayerPreferences
+import io.github.joyelliot.zivplayer.core.model.TrackLanguage
 import io.github.joyelliot.zivplayer.data.media.DataStorePlayerPreferences
 import io.github.joyelliot.zivplayer.data.media.DiagnosticsExporter
 import io.github.joyelliot.zivplayer.data.media.DocumentTreeLibrary
 import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
 import io.github.joyelliot.zivplayer.data.media.MediaRepositories
+import io.github.joyelliot.zivplayer.data.media.MediaStoreLibrary
+import io.github.joyelliot.zivplayer.data.media.SidecarSubtitleResolver
 import io.github.joyelliot.zivplayer.feature.library.AndroidLibraryMessages
 import io.github.joyelliot.zivplayer.feature.library.LibraryFolderGateway
 import io.github.joyelliot.zivplayer.feature.library.LibraryScanStatus
@@ -29,6 +35,7 @@ import io.github.joyelliot.zivplayer.feature.library.LibraryViewModel
 import io.github.joyelliot.zivplayer.feature.settings.AndroidSettingsMessages
 import io.github.joyelliot.zivplayer.feature.settings.PlaybackResourceGateway
 import io.github.joyelliot.zivplayer.feature.settings.SettingsViewModel
+import io.github.joyelliot.zivplayer.platform.playback.DiscoveredSubtitle
 import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackResourceLocations
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +69,11 @@ interface AppContainer {
     suspend fun resolvePlaybackResources(options: PlaybackOptions): PlaybackResourceLocations
     suspend fun importSubtitleResource(uri: Uri): ManagedSubtitleResource
     suspend fun findSubtitleResource(id: PlaybackResourceId): ManagedSubtitleResource?
+    suspend fun discoverSidecarSubtitles(
+        mediaUri: Uri,
+        mediaTitle: String?,
+        preferredLanguage: TrackLanguage,
+    ): List<DiscoveredSubtitle>
 }
 
 interface AppContainerProvider {
@@ -105,12 +117,25 @@ class DefaultAppContainer(
         DocumentTreeLibrary(application, mediaRepositories)
     }
 
+    private val mediaStoreLibrary: MediaStoreLibrary by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MediaStoreLibrary(application, StorageAccessCapability::hasAllFilesAccess)
+    }
+
+    private val sidecarSubtitleResolver: SidecarSubtitleResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SidecarSubtitleResolver(application, StorageAccessCapability::hasAllFilesAccess)
+    }
+
     override val diagnosticsExporter: DiagnosticsExporter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DiagnosticsExporter(application)
     }
 
     override val mediaDocumentRegistrar: MediaDocumentRegistrar by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        MediaDocumentRegistrar.create(application, recentMediaRepository, mediaRepositories.documentOperations)
+        MediaDocumentRegistrar.create(
+            context = application,
+            repository = recentMediaRepository,
+            operationMutex = mediaRepositories.documentOperations,
+            hasAllFilesAccess = StorageAccessCapability::hasAllFilesAccess,
+        )
     }
 
     override val libraryFolderGateway: LibraryFolderGateway by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -130,6 +155,16 @@ class DefaultAppContainer(
 
             override suspend fun removeFolder(folderId: String): Boolean =
                 documentTreeLibrary.removeFolder(folderId)
+
+            override fun observeSystemFolders(): Flow<List<LibraryFolder>> = mediaStoreLibrary.folders
+            override fun observeSystemMedia(): Flow<List<LibraryMedia>> = mediaStoreLibrary.media
+            override fun observeVideoAccess(): Flow<MediaStoreAccessState> = mediaStoreLibrary.videoAccess
+            override fun observeAudioAccess(): Flow<MediaStoreAccessState> = mediaStoreLibrary.audioAccess
+            override fun refreshSystemLibrary() = mediaStoreLibrary.refresh()
+            override suspend fun setSystemFavorite(sourceUri: DurableMediaUri, favorite: Boolean) =
+                mediaStoreLibrary.setFavorite(sourceUri, favorite)
+            override suspend fun setSystemHidden(sourceUri: DurableMediaUri, hidden: Boolean) =
+                mediaStoreLibrary.setHidden(sourceUri, hidden)
         }
     }
 
@@ -218,4 +253,12 @@ class DefaultAppContainer(
         mediaRepositories.resources.resolve(id, PlaybackResourceKind.SUBTITLE)
         return ManagedSubtitleResource(resource.id, mediaRepositories.resources.contentUri(resource), resource.title)
     }
+
+    override suspend fun discoverSidecarSubtitles(
+        mediaUri: Uri,
+        mediaTitle: String?,
+        preferredLanguage: TrackLanguage,
+    ): List<DiscoveredSubtitle> = sidecarSubtitleResolver
+        .discover(mediaUri, mediaTitle, preferredLanguage)
+        .map { DiscoveredSubtitle(it.uri, it.displayName) }
 }

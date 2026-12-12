@@ -113,6 +113,9 @@ fun SettingsDetailScreen(
     onDelete: (PlaybackResource) -> Unit,
     onBack: () -> Unit,
     onOpenPage: (SettingsPage) -> Unit = {},
+    supportsAllFilesAccess: Boolean = false,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccessSettings: (() -> Unit)? = null,
 ) {
     val options = value.options
     var activePicker by remember { mutableStateOf<SettingsPicker?>(null) }
@@ -436,6 +439,22 @@ fun SettingsDetailScreen(
                             onUpdate { it.copy(options = it.options.copy(subtitleDelayMs = changed)) }
                         },
                     )
+                }
+
+                if (supportsAllFilesAccess && onOpenAllFilesAccessSettings != null) {
+                    ZivSettingsGroup(
+                        title = stringResource(R.string.settings_section_local_subtitles),
+                        footer = stringResource(R.string.settings_all_files_access_hint),
+                    ) {
+                        ZivSettingsSelectRow(
+                            title = stringResource(R.string.settings_all_files_access),
+                            value = stringResource(
+                                if (allFilesAccessGranted) R.string.settings_permission_granted
+                                else R.string.settings_permission_not_granted,
+                            ),
+                            onClick = onOpenAllFilesAccessSettings,
+                        )
+                    }
                 }
 
                 val subtitleCopies = resources.filter { it.kind == PlaybackResourceKind.SUBTITLE }

@@ -9,10 +9,12 @@ import io.github.joyelliot.zivplayer.core.media.PlayerPreferencesRepository
 import io.github.joyelliot.zivplayer.core.media.RecentMediaRepository
 import io.github.joyelliot.zivplayer.core.model.PlaybackOptions
 import io.github.joyelliot.zivplayer.core.model.PlaybackResourceId
+import io.github.joyelliot.zivplayer.core.model.TrackLanguage
 import io.github.joyelliot.zivplayer.data.media.DiagnosticsExporter
 import io.github.joyelliot.zivplayer.data.media.DocumentTreeLibrary
 import io.github.joyelliot.zivplayer.data.media.MediaDocumentRegistrar
 import io.github.joyelliot.zivplayer.data.media.MediaRepositories
+import io.github.joyelliot.zivplayer.platform.playback.DiscoveredSubtitle
 import io.github.joyelliot.zivplayer.platform.playback.ManagedSubtitleResource
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackHistoryProvider
 import io.github.joyelliot.zivplayer.platform.playback.PlaybackResourceLocations
@@ -50,4 +52,10 @@ class ZivPlayerApplication : Application(), AppContainerProvider, PlaybackHistor
 
     override suspend fun findSubtitleResource(id: PlaybackResourceId): ManagedSubtitleResource? =
         appContainer.findSubtitleResource(id)
+
+    override suspend fun discoverSidecarSubtitles(
+        mediaUri: Uri,
+        mediaTitle: String?,
+        preferredLanguage: TrackLanguage,
+    ): List<DiscoveredSubtitle> = appContainer.discoverSidecarSubtitles(mediaUri, mediaTitle, preferredLanguage)
 }

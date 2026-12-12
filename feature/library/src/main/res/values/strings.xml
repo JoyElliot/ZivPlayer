@@ -63,4 +63,11 @@
     <string name="library_folder_removed">Folder index removed. Original files are kept.</string>
     <string name="library_folder_removed_orphaned">Folder index removed, but some access permissions could not be released.</string>
     <string name="library_err_operation">Library action failed.</string>
+    <string name="library_allow_access">Allow media access</string>
+    <string name="library_manage_access">Manage access</string>
+    <string name="library_media_access_hint">Allow media access to automatically list videos and audio on this device, or add a custom folder manually.</string>
+    <string name="library_media_access_banner">Allow media access to automatically list device media.</string>
+    <string name="library_partial_access_hint">Showing only selected device videos. Manage access to add more.</string>
+    <string name="library_refresh_device">Refresh device media</string>
+    <string name="library_device_scope">Automatically indexed from Android MediaStore.</string>
 </resources>

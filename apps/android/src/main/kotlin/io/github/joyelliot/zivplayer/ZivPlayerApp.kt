@@ -126,6 +126,10 @@ fun ZivPlayerApp(
     configurationMessage: String? = null,
     onDiagnosticsVisibilityChange: (Boolean) -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
+    onRequestMediaAccess: ((Boolean) -> Unit)? = null,
+    supportsAllFilesAccess: Boolean = false,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccessSettings: (() -> Unit)? = null,
 ) {
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val openingOrientation = rememberSaveable(saver = PlayerOpeningOrientation.Saver) { PlayerOpeningOrientation() }
@@ -573,6 +577,10 @@ fun ZivPlayerApp(
                         onExportDiagnostics = onExportDiagnostics,
                         onImportResource = { kind -> importKind = kind; importResource.launch(arrayOf("*/*")) },
                         onImportResourceFolder = { kind -> importKind = kind; importResourceFolder.launch(Unit) },
+                        onRequestMediaAccess = onRequestMediaAccess,
+                        supportsAllFilesAccess = supportsAllFilesAccess,
+                        allFilesAccessGranted = allFilesAccessGranted,
+                        onOpenAllFilesAccessSettings = onOpenAllFilesAccessSettings,
                     )
 
                     Box(

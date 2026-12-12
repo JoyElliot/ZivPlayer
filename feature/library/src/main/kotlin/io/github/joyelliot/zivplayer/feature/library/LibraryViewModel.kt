@@ -6,14 +6,21 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.LibraryFolder
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
+import io.github.joyelliot.zivplayer.core.media.MEDIASTORE_FOLDER_ID
 import io.github.joyelliot.zivplayer.core.media.MediaLibraryRepository
+import io.github.joyelliot.zivplayer.core.media.MediaStoreAccessState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class LibraryScanStatus(val folderId: String, val mediaFound: Int, val directoriesVisited: Int)
 
@@ -22,6 +29,13 @@ interface LibraryFolderGateway {
     suspend fun addFolder(treeUri: String, grantFlags: Int): LibraryFolder
     suspend fun scan(folderId: String, onProgress: (LibraryScanStatus) -> Unit = {})
     suspend fun removeFolder(folderId: String): Boolean
+    fun observeSystemFolders(): Flow<List<LibraryFolder>> = flowOf(emptyList())
+    fun observeSystemMedia(): Flow<List<LibraryMedia>> = flowOf(emptyList())
+    fun observeVideoAccess(): Flow<MediaStoreAccessState> = flowOf(MediaStoreAccessState.DENIED)
+    fun observeAudioAccess(): Flow<MediaStoreAccessState> = flowOf(MediaStoreAccessState.DENIED)
+    fun refreshSystemLibrary() = Unit
+    suspend fun setSystemFavorite(sourceUri: DurableMediaUri, favorite: Boolean) = Unit
+    suspend fun setSystemHidden(sourceUri: DurableMediaUri, hidden: Boolean) = Unit
 }
 
 interface LibraryMessages {
@@ -53,6 +67,8 @@ class LibraryViewModel(
     val folders = mutableStateOf<List<LibraryFolder>>(emptyList())
     val foldersLoaded = mutableStateOf(false)
     val media = mutableStateOf<List<LibraryMedia>>(emptyList())
+    val videoAccess = mutableStateOf(MediaStoreAccessState.DENIED)
+    val audioAccess = mutableStateOf(MediaStoreAccessState.DENIED)
     val progress = mutableStateOf<LibraryScanStatus?>(null)
     val message = mutableStateOf<String?>(null)
     private var scanJob: Job? = null
@@ -66,13 +82,33 @@ class LibraryViewModel(
             for ((request, update) in scanUpdates) if (request == scanRequest) progress.value = update
         }
         viewModelScope.launch {
-            repository.observeFolders().catch { message.value = messages.readFoldersFailed }
+            combine(
+                repository.observeFolders(),
+                folderGateway.observeSystemFolders().catch { emit(emptyList()) },
+            ) { safFolders, systemFolders -> safFolders + systemFolders }
+                .catch { message.value = messages.readFoldersFailed }
                 .collect { folders.value = it; foldersLoaded.value = true }
         }
         viewModelScope.launch {
-            repository.observeMedia().catch { message.value = messages.readMediaFailed }
+            combine(
+                repository.observeMedia(),
+                folderGateway.observeSystemMedia().catch { emit(emptyList()) },
+            ) { safMedia, systemMedia -> mergeLibraryMediaItems(safMedia, systemMedia) }
+                .catch { message.value = messages.readMediaFailed }
                 .collect { media.value = it }
         }
+        viewModelScope.launch {
+            folderGateway.observeVideoAccess().catch { emit(MediaStoreAccessState.DENIED) }
+                .collect { videoAccess.value = it }
+        }
+        viewModelScope.launch {
+            folderGateway.observeAudioAccess().catch { emit(MediaStoreAccessState.DENIED) }
+                .collect { audioAccess.value = it }
+        }
+    }
+
+    fun refreshSystemLibrary() {
+        folderGateway.refreshSystemLibrary()
     }
 
     fun addFolder(treeUri: String, grantFlags: Int) = operation {
@@ -129,11 +165,19 @@ class LibraryViewModel(
     }
 
     fun setFavorite(item: LibraryMedia) = operation {
-        repository.setFavorite(item.folderId, item.sourceUri, !item.favorite)
+        if (item.folderId == MEDIASTORE_FOLDER_ID) {
+            folderGateway.setSystemFavorite(item.sourceUri, !item.favorite)
+        } else {
+            repository.setFavorite(item.folderId, item.sourceUri, !item.favorite)
+        }
     }
 
     fun setHidden(item: LibraryMedia) = operation {
-        repository.setHidden(item.folderId, item.sourceUri, !item.hidden)
+        if (item.folderId == MEDIASTORE_FOLDER_ID) {
+            folderGateway.setSystemHidden(item.sourceUri, !item.hidden)
+        } else {
+            repository.setHidden(item.folderId, item.sourceUri, !item.hidden)
+        }
     }
 
     fun clearMessage() {
@@ -149,4 +193,21 @@ class LibraryViewModel(
             message.value = failure.message ?: messages.operationFailed
         }
     }
+}
+
+internal fun mergeLibraryMediaItems(
+    safMedia: List<LibraryMedia>,
+    systemMedia: List<LibraryMedia>,
+): List<LibraryMedia> {
+    if (safMedia.isEmpty()) return systemMedia
+    if (systemMedia.isEmpty()) return safMedia
+    val safFingerprints = safMedia.mapTo(HashSet(safMedia.size)) { item ->
+        item.title.lowercase(Locale.ROOT) to item.sizeBytes
+    }
+    val safUris = safMedia.mapTo(HashSet(safMedia.size)) { it.sourceUri.value }
+    val filteredSystem = systemMedia.filter { item ->
+        item.sourceUri.value !in safUris &&
+            (item.sizeBytes == null || (item.title.lowercase(Locale.ROOT) to item.sizeBytes) !in safFingerprints)
+    }
+    return safMedia + filteredSystem
 }

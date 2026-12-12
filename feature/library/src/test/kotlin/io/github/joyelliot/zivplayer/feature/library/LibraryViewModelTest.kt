@@ -6,7 +6,9 @@ import io.github.joyelliot.zivplayer.core.media.DurableMediaUri
 import io.github.joyelliot.zivplayer.core.media.LibraryFolder
 import io.github.joyelliot.zivplayer.core.media.LibraryFolderStatus
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
+import io.github.joyelliot.zivplayer.core.media.MEDIASTORE_FOLDER_ID
 import io.github.joyelliot.zivplayer.core.media.MediaLibraryRepository
+import io.github.joyelliot.zivplayer.core.media.MediaStoreAccessState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -181,6 +183,48 @@ class LibraryViewModelTest {
         assertEquals("disk busy", vm.message.value)
     }
 
+    @Test
+    fun mergesSystemMediaDeduplicatesAgainstSafAndRoutesSystemFlags() = runTest(dispatcher) {
+        val repo = FakeLibraryRepository()
+        val gateway = FakeFolderGateway()
+        val vm = LibraryViewModel(repo, gateway, TestMessages)
+
+        val safFolder = sampleFolder("saf-1")
+        val safClip = sampleMedia("saf-1", "Movie.mkv")
+        val systemFolder = LibraryFolder(
+            id = MEDIASTORE_FOLDER_ID,
+            sourceUri = DurableMediaUri("content://media/external/file"),
+            name = "Device",
+            status = LibraryFolderStatus.READY,
+            lastScanEpochMs = 1_000L,
+            mediaCount = 2,
+        )
+        val duplicateSystem = sampleMedia(MEDIASTORE_FOLDER_ID, "movie.mkv")
+            .copy(sourceUri = DurableMediaUri("content://media/external/video/media/1"))
+        val uniqueSystem = sampleMedia(MEDIASTORE_FOLDER_ID, "Trailer.mp4")
+            .copy(sourceUri = DurableMediaUri("content://media/external/video/media/2"), sizeBytes = 4096L)
+
+        repo.folders.value = listOf(safFolder)
+        repo.media.value = listOf(safClip)
+        gateway.systemFolders.value = listOf(systemFolder)
+        gateway.systemMedia.value = listOf(duplicateSystem, uniqueSystem)
+        gateway.videoAccess.value = MediaStoreAccessState.FULL
+        advanceUntilIdle()
+
+        assertEquals(listOf("saf-1", MEDIASTORE_FOLDER_ID), vm.folders.value.map { it.id })
+        assertEquals(listOf("Movie.mkv", "Trailer.mp4"), vm.media.value.map { it.title })
+        assertEquals(MediaStoreAccessState.FULL, vm.videoAccess.value)
+
+        vm.setFavorite(uniqueSystem)
+        vm.setHidden(uniqueSystem)
+        vm.refreshSystemLibrary()
+        advanceUntilIdle()
+
+        assertEquals(listOf(uniqueSystem.sourceUri to true), gateway.systemFavorites)
+        assertEquals(listOf(uniqueSystem.sourceUri to true), gateway.systemHidden)
+        assertEquals(1, gateway.systemRefreshes)
+    }
+
     private fun sampleFolder(id: String) = LibraryFolder(
         id = id,
         sourceUri = DurableMediaUri("content://tree/$id"),
@@ -235,6 +279,25 @@ class LibraryViewModelTest {
         var interruptedMarks = 0
         val scannedFolders = mutableListOf<String>()
         val removedFolders = mutableListOf<String>()
+        val systemFolders = MutableStateFlow<List<LibraryFolder>>(emptyList())
+        val systemMedia = MutableStateFlow<List<LibraryMedia>>(emptyList())
+        val videoAccess = MutableStateFlow(MediaStoreAccessState.DENIED)
+        val audioAccess = MutableStateFlow(MediaStoreAccessState.DENIED)
+        val systemFavorites = mutableListOf<Pair<DurableMediaUri, Boolean>>()
+        val systemHidden = mutableListOf<Pair<DurableMediaUri, Boolean>>()
+        var systemRefreshes = 0
+
+        override fun observeSystemFolders(): Flow<List<LibraryFolder>> = systemFolders
+        override fun observeSystemMedia(): Flow<List<LibraryMedia>> = systemMedia
+        override fun observeVideoAccess(): Flow<MediaStoreAccessState> = videoAccess
+        override fun observeAudioAccess(): Flow<MediaStoreAccessState> = audioAccess
+        override fun refreshSystemLibrary() { systemRefreshes++ }
+        override suspend fun setSystemFavorite(sourceUri: DurableMediaUri, favorite: Boolean) {
+            systemFavorites += sourceUri to favorite
+        }
+        override suspend fun setSystemHidden(sourceUri: DurableMediaUri, hidden: Boolean) {
+            systemHidden += sourceUri to hidden
+        }
 
         override suspend fun markInterruptedScans() {
             interruptedMarks++

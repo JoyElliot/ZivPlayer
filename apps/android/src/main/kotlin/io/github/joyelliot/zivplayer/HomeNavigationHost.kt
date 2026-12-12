@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import io.github.joyelliot.zivplayer.core.media.LibraryMedia
+import io.github.joyelliot.zivplayer.core.media.MediaStoreAccessState
 import io.github.joyelliot.zivplayer.core.media.PlaybackResourceKind
 import io.github.joyelliot.zivplayer.core.model.PlaybackDiagnostics
 import io.github.joyelliot.zivplayer.core.model.PlayerPreferences
@@ -96,6 +97,10 @@ internal fun HomeNavigationHost(
     onExportDiagnostics: () -> Unit,
     onImportResource: (PlaybackResourceKind) -> Unit,
     onImportResourceFolder: (PlaybackResourceKind) -> Unit,
+    onRequestMediaAccess: ((Boolean) -> Unit)? = null,
+    supportsAllFilesAccess: Boolean = false,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccessSettings: (() -> Unit)? = null,
 ) {
     val frozenDock = coverOpening?.dock
     val dockState = frozenDock?.state ?: playerState
@@ -172,7 +177,10 @@ internal fun HomeNavigationHost(
                         pageState.SaveableStateProvider(pageDestination.name) {
                             when (pageDestination) {
                                 AppDestination.VIDEO, AppDestination.AUDIO -> {
+                                    val isAudioTab = pageDestination == AppDestination.AUDIO
                                     val shown = frozenDock?.library ?: HomeLibraryContent(library, selectionNotice)
+                                    val tabAccess = if (library == null) MediaStoreAccessState.FULL
+                                    else if (isAudioTab) library.audioAccess.value else library.videoAccess.value
                                     LibraryScreen(
                                         folders = shown.folders,
                                         media = shown.media,
@@ -188,14 +196,14 @@ internal fun HomeNavigationHost(
                                         onOpen = { item -> onOpenLibraryItem(pageDestination, item) },
                                         onOpenQueue = { items, index -> onOpenLibraryQueue(pageDestination, items, index) },
                                         onOpenFile = {
-                                            onOpenMediaFile(arrayOf(if (pageDestination == AppDestination.AUDIO) "audio/*" else "video/*"))
+                                            onOpenMediaFile(arrayOf(if (isAudioTab) "audio/*" else "video/*"))
                                         },
                                         onHistory = { onSelectHome(AppDestination.QUEUE) },
                                         onSettings = { onSelectHome(AppDestination.SETTINGS) },
                                         onBrowseBackChanged = { onBrowseBackChanged(pageDestination, it) },
                                         foldersLoaded = shown.loaded,
                                         bottomPadding = bottomPadding,
-                                        mediaKind = if (pageDestination == AppDestination.AUDIO) LibraryMediaKind.AUDIO else LibraryMediaKind.VIDEO,
+                                        mediaKind = if (isAudioTab) LibraryMediaKind.AUDIO else LibraryMediaKind.VIDEO,
                                         mediaPreview = {
                                             MediaPreview(
                                                 it.previewRequest(),
@@ -205,6 +213,9 @@ internal fun HomeNavigationHost(
                                             )
                                         },
                                         active = homeInteractive && !settingsPages.canPop && page == homePages.selectedPage,
+                                        mediaAccess = tabAccess,
+                                        onRequestMediaAccess = onRequestMediaAccess?.let { req -> { req(isAudioTab) } },
+                                        onRefreshSystemLibrary = library?.let { vm -> { vm.refreshSystemLibrary() } },
                                     )
                                 }
 
@@ -274,7 +285,7 @@ internal fun HomeNavigationHost(
                     )
 
                     SettingsPage.ABOUT -> AboutScreen(
-                        versionName = BuildConfig.VERSION_NAME,
+                        versionName = "${BuildConfig.VERSION_NAME} (${BuildConfig.DISTRIBUTION_CHANNEL})",
                         engineSummary = diagnostics?.engineVersion?.let { "$it + libass" } ?: "Media3 ExoPlayer + libass",
                         onBack = { settingsPages.pop() },
                     )
@@ -291,6 +302,9 @@ internal fun HomeNavigationHost(
                         onDelete = { settings?.deleteResource(it) },
                         onBack = { settingsPages.pop() },
                         onOpenPage = { settingsPages.push(it.name) },
+                        supportsAllFilesAccess = supportsAllFilesAccess,
+                        allFilesAccessGranted = allFilesAccessGranted,
+                        onOpenAllFilesAccessSettings = onOpenAllFilesAccessSettings,
                     )
                 }
             },

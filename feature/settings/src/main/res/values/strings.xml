@@ -144,4 +144,9 @@
     <string name="settings_err_import_folder">Folder import failed.</string>
     <string name="settings_resource_deleted">Deleted the app-managed copy.</string>
     <string name="settings_err_save">Could not save settings.</string>
+    <string name="settings_section_local_subtitles">Local Subtitle Discovery</string>
+    <string name="settings_all_files_access">All files access</string>
+    <string name="settings_all_files_access_hint">Optional in the full build: enables automatic loading of matching .ass/.srt sidecar subtitles next to MediaStore videos and access to .nomedia directories. Videos in SAF-added folders already auto-match sidecar subtitles without this permission.</string>
+    <string name="settings_permission_granted">Granted</string>
+    <string name="settings_permission_not_granted">Not granted</string>
 </resources>
